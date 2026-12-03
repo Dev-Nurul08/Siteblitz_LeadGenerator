@@ -40,3 +40,6 @@
   (`AppData\Local\Packages\PythonSoftwareFoundation...\LocalCache`). Create such folders through cmd.exe /
   PowerShell first (`backend.app.auth.ensure_dir`). The dashboard (docs/DASHBOARD.md) runs on port 8730 with the owner
   sign-in; its password file is `%LOCALAPPDATA%\SiteBlitzLeadGen\FIRST-PASSWORD.txt` - never print it.
+- India places (dashboard `#/places`): `%LOCALAPPDATA%\SiteBlitzLeadGen\data\india_places.db` (2.8 GB, C: SSD), filled by
+  `scripts/load_india_places.py` (resumable; `--enrich-only` adds new crawler visits). Never `LIKE '%x%'` on its 2.6 M
+  rows (40 s): names go through the `places_fts` trigram index, counts through the covering filter indexes.

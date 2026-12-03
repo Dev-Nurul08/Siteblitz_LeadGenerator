@@ -42,36 +42,80 @@
   backend change: `start-dashboard.ps1 -Stop`, then `start-dashboard.ps1`.
 
 ## Data
-- Database: `siteblitz_leads.db` in the project folder (gitignored).
+Two SQLite files:
+
+| Data | File | Page |
+|---|---|---|
+| India places: 2.6 M businesses + website-visit results | `%LOCALAPPDATA%\SiteBlitzLeadGen\data\india_places.db` (C: SSD, 2.8 GB) | **India places** (`#/places`) |
+| Workflow: searches, Review, Hot leads, Outreach | `siteblitz_leads.db` in the project folder (gitignored) | Find, Review, Hot leads, Outreach |
+
+### India places (loaded 2026-12-04)
+- **2,598,248 rows** = part01 1,000,000 + part02 1,000,000 + part03 598,248. One row per `overture_id`: no duplicate
+  ids and no row without one, so the count equals the export's 2,598,248 (and the crawler's `summary.json`).
+- Website visits: read from `enriched\visits.jsonl` up to 2026-12-03 22:31 UTC: **299,199** places with a visited
+  website, of 1,144,355 that list one. 212,011 will never be visited (past 20 URLs of one domain, the crawler's cap);
+  the rest are visited as the crawler goes on. Run `--enrich-only` to bring them in.
+- `needs_website`: **yes** 1,520,935 (no website listed, dead domain, listing or social page only, redirect to a
+  listing / social page, parked); **no** 232,157 (its own site answered); **unknown** 845,156 (a site is listed but
+  not visited yet: shown as "Website not checked yet").
+- `has_email` 1,472,383: an email in the listing (Overture) or found on the business's own site (133,914). `has_whatsapp`
+  61,623. Emails, extra phones (numbers on the site that the listing does not have), WhatsApp and social pages found on
+  the site keep the page they were on and a short excerpt (`evidence_json`; detail drawer and the CSV `evidence` column).
+  Nothing is guessed.
+- States are as written in the map data: 520 values; 373 of them have fewer than 10 rows (a city typed in the state
+  field and similar), and 55,532 rows are "(state not given)".
+- Loader: `scripts/load_india_places.py` (batched upserts by `overture_id`, parameterised, resumable, idempotent; tests
+  in `backend/tests/test_scripts/test_load_india_places.py`). Why not the CSV import below: about 100 rows/s, 7 h+ for
+  India, and it has no fields for the visit results.
+  ```
+  # first load, or to continue after a stop (exit 3 = stopped on low RAM / --max-minutes: run the same command again):
+  .venv\Scripts\python.exe scripts\load_india_places.py --pause-ms 20
+  # new website visits since the last run (a few minutes; any time, e.g. after each crawler chunk):
+  .venv\Scripts\python.exe scripts\load_india_places.py --enrich-only
+  # apply every visit again (after a loader change):
+  .venv\Scripts\python.exe scripts\load_india_places.py --enrich-only --reenrich
+  # a new export under the same file names (rows updated by overture_id, visit results kept):
+  .venv\Scripts\python.exe scripts\load_india_places.py --reload-base
+  ```
+  Log the output to `%LOCALAPPDATA%\SiteBlitzLeadGen\logs\`. The dashboard keeps running while the loader writes
+  (WAL); no restart is needed after a load.
+- Measured on 2026-12-04: full load 1,068 s (base rows 8.7 min, enrich 2 min, indexes 6 min); `--reenrich` 319 s;
+  `--enrich-only` 2-4 min (most of it the domain-cap pass and the summary counts). `--min-free-mb 2000` stops cleanly
+  on low RAM. The base load reads the three CSVs from E: once (the HDD the crawler uses): start it when E: is idle.
+- The page: filters for state, city, category, needs a website (yes / has one / not checked yet), has email, has
+  WhatsApp and name contains (3+ letters); places per state; **Export CSV** of the filtered list (every matching row,
+  with an `evidence` column "kind: value <source page>"); a detail drawer with the visit and its evidence.
+- Speed on 2.6 M rows: list + count 0.1-0.6 s, filter counts 0.1-1 s, name search 0.2-0.6 s; the first request after a
+  restart can take 3-4 s (cold disk cache). Indexes carry every filter column, the name has an FTS5 trigram index and
+  the unfiltered counts are cached by the loader (`facets_unfiltered`).
+
+### Workflow database
 - **The old database did not come over to this PC.** The transfer kit (`ShivamTransfer-2026-12-03`, inventory line 90)
   left out the 137 MB of git-ignored local data: `siteblitz_leads.db` (38 MB) and the `city_test*.db` files. Which of
-  them holds the earlier work (searches, checks, the E1 pool) is to be confirmed on the old PC. To bring it: stop the dashboard, copy `siteblitz_leads.db` from
-  the old PC's `E:\tmp\Siteblitz_LeadGenerator\` over this one (keep this one as `siteblitz_leads.sample.db` first),
-  start the dashboard.
-- Loaded now: a **10,000-row sample** of the India mobile export - every Navsari row, then Surat (Gujarat; pilot areas),
-  through the app's own CSV import (`scripts/import_india_csv.py`, see below).
+  them holds the earlier work (searches, checks, the E1 pool) is to be confirmed on the old PC. To bring it: stop the
+  dashboard, copy `siteblitz_leads.db` from the old PC's `E:\tmp\Siteblitz_LeadGenerator\` over this one (keep this
+  one as `siteblitz_leads.sample.db` first), start the dashboard. The India places are in their own file and stay.
+- Kept: the **10,000-row sample** of the India mobile export (every Navsari row, then Surat; pilot areas), loaded
+  through the app's own CSV import, as workflow data in Review. The full 2.6 M rows live in the places file above.
 
-### Loading the India CSVs (2.6 M rows) and the enrichment output
+### Pushing chosen India rows into the workflow (Review)
 `scripts/import_india_csv.py` feeds rows through the same import as the CSV upload on the Find page (csv_import adapter
 + DiscoveryService: same de-duplication, one discovery job per 5,000 rows). Columns: name, category, address, city,
 state, pincode, website, mobile -> phone, email = first of `found_emails` (enrichment, own-site evidence) else first of
-`emails` (Overture). "(city not given)" becomes empty. Nothing is guessed.
+`emails` (Overture). "(city not given)" becomes empty. Nothing is guessed. Use it for a chosen slice (a state, a city,
+an exported CSV from the India places page), not for all 2.6 M rows.
 
 ```
 # one state, pilot cities first (what was loaded on 2026-12-04, with --limit 10000):
 .venv\Scripts\python.exe scripts\import_india_csv.py --state Gujarat --prefer-city Navsari --prefer-city Surat ^
     E:\SiteBlitz-World-Business-Data\india\IN_mobile_places_part01_of_03.csv
-# everything (all three parts):
-.venv\Scripts\python.exe scripts\import_india_csv.py E:\SiteBlitz-World-Business-Data\india\IN_mobile_places_part01_of_03.csv ^
-    E:\SiteBlitz-World-Business-Data\india\IN_mobile_places_part02_of_03.csv E:\SiteBlitz-World-Business-Data\india\IN_mobile_places_part03_of_03.csv
 # the enrichment output, once india_enrich.py has finished (needs_website rows are the sales leads):
 .venv\Scripts\python.exe scripts\import_india_csv.py E:\SiteBlitz-World-Business-Data\india\enriched\needs_website\part-0001.csv ...
 ```
 - Rows already in the database count as duplicates, so re-running is safe; `--start-row N` skips ahead after a stop
   (each chunk prints the next start row).
-- Speed measured on the sample: about 100 rows/s on this PC, so all 2.6 M rows take **7 h or more** (the duplicate check
-  slows down as the table grows). Run it as its own job: not while `india_enrich.py` is running (both use the E: HDD),
-  with the dashboard stopped (`start-dashboard.ps1 -Stop`), and with > 2 GB free RAM. The selection is held in memory
-  (1-2 GB for all 2.6 M rows): for the full load, run one part file at a time.
+- Speed measured on the sample: about 100 rows/s on this PC (the duplicate check slows down as the table grows). Run
+  it as its own job: not while `india_enrich.py` is running (both use the E: HDD), with the dashboard stopped
+  (`start-dashboard.ps1 -Stop`), and with > 2 GB free RAM.
 - Gujarat is one block of about 202,000 rows in part 01 (the files are sorted by state); Surat about 36,600 rows,
   Navsari about 1,700.
