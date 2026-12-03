@@ -1,0 +1,395 @@
+"""
+Load the India mobile-number places (2.6 M rows) and the website-enrichment results so far into the dashboard's
+places database, for the "India places" page (backend/app/api/v1/places.py).
+
+Why not the app's CSV import: it de-duplicates every row against the businesses table (about 100 rows/s here, 7 h+
+for India) and has no columns for the enrichment (emails/phones/WhatsApp/socials with source page, needs_website).
+
+Where   PLACES_DB (default %LOCALAPPDATA%\\SiteBlitzLeadGen\\data\\india_places.db): its own SQLite file on the SSD.
+        The crawler uses the E: disk, the workflow database (siteblitz_leads.db) stays small, and copying the old
+        PC's siteblitz_leads.db over the workflow one (docs/DASHBOARD.md) cannot wipe 2.6 M places.
+Input   1. base   the India CSV parts listed in <india>\\READY.txt (the same files india_enrich.py reads).
+        2. enrich <india>\\enriched\\visits.jsonl, the crawler's append-only checkpoint (one line per visited website,
+                  the newest line of a URL wins). The crawler deletes and rewrites its CSV parts after every run, so
+                  they are never read here. Read-only; the crawler keeps appending while this runs.
+        The website of a row, the visit fields and the extra phones come from india_enrich.py's own functions
+        (row_website, site_fields, input_phones), so the numbers match its summary.
+Fields  every input column, plus website_checked, site_domain, needs_website (yes | no | unknown = website listed
+        but not visited yet), needs_website_reason, site_status (pending | domain_cap until visited), the site_*
+        hints, found_emails / found_extra_phones / found_whatsapp / found_<social>, evidence_json (kind, value,
+        source_url, method, excerpt) and the filter flags has_email (listing or own-site email) / has_whatsapp.
+Resume  idempotent by overture_id (upsert); load_meta keeps the rows done per file and the byte offset reached in
+        visits.jsonl, committed with each batch. Run the same command again to continue, or later to pick up new
+        visits (only the new lines are read). --reenrich reads visits.jsonl from the start again.
+Gentle  --batch rows per transaction (5000), --pause-ms between batches (E: is shared with the crawler),
+        --min-free-mb (2000) stops cleanly when free RAM runs low. Nothing is held in memory but one batch.
+
+Usage   .venv\\Scripts\\python.exe scripts\\load_india_places.py                 (base + enrich + indexes + summary)
+        .venv\\Scripts\\python.exe scripts\\load_india_places.py --enrich-only   (new visits since the last run)
+Exit    0 done, 3 stopped early (low RAM / --max-minutes): run the same command again.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sqlite3
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.india_enrich import (  # noqa: E402
+    SOCIAL_KINDS,
+    Columns,
+    domain_key,
+    input_phones,
+    iter_rows,
+    ready_files,
+    row_website,
+    site_fields,
+)
+from scripts.pool_e1 import free_ram_mb  # noqa: E402
+
+INDIA = Path("E:/SiteBlitz-World-Business-Data/india")
+MAX_PER_DOMAIN = 20   # india_enrich.py --max-per-domain default: URLs past it are never visited (domain_cap)
+EXCERPT_CHARS = 240
+
+BASE_COLUMNS = ["mobile", "other_mobiles", "landlines", "name", "category", "address", "city", "state", "state_from",
+                "pincode", "pincode_from", "lat", "lon", "website", "facebook", "instagram", "linkedin", "tiktok",
+                "youtube", "twitter", "whatsapp", "linktree", "emails", "online_presence", "confidence", "source"]
+SITE_COLUMNS = ["site_status", "needs_website_reason", "site_note", "site_http_status", "site_final_url", "site_https",
+                "site_mobile_friendly_hint", "site_tech", "site_generator", "site_copyright_year",
+                "site_modified_hint", "found_emails", "found_phones", "found_whatsapp"] + \
+               [f"found_{kind}" for kind in SOCIAL_KINDS] + ["evidence_count", "site_visited_at"]
+PHONE_COLS = Columns(phone=["mobile", "other_mobiles", "landlines"])
+
+SCHEMA = f"""
+CREATE TABLE IF NOT EXISTS places (
+    id INTEGER PRIMARY KEY,
+    overture_id TEXT NOT NULL UNIQUE,
+    {", ".join(f"{c} {'REAL' if c in ('lat', 'lon', 'confidence') else 'TEXT'}" for c in BASE_COLUMNS)},
+    source_file TEXT,
+    website_checked TEXT,
+    site_domain TEXT,
+    needs_website TEXT NOT NULL,
+    {", ".join(f"{c} {'INTEGER' if c == 'evidence_count' else 'TEXT'}" for c in SITE_COLUMNS if c != "needs_website_reason")},
+    needs_website_reason TEXT,
+    found_extra_phones TEXT,
+    evidence_json TEXT,
+    has_email INTEGER NOT NULL DEFAULT 0,
+    has_whatsapp INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS load_meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+# Built after the bulk insert (faster than keeping them up to date row by row). website first: the enrich step needs it.
+INDEXES = [
+    "CREATE INDEX IF NOT EXISTS ix_places_website ON places(website_checked)",
+    "CREATE INDEX IF NOT EXISTS ix_places_state_city ON places(state, city COLLATE NOCASE)",
+    "CREATE INDEX IF NOT EXISTS ix_places_city ON places(city COLLATE NOCASE)",
+    "CREATE INDEX IF NOT EXISTS ix_places_category_state ON places(category, state)",
+    "CREATE INDEX IF NOT EXISTS ix_places_needs_state ON places(needs_website, state)",
+    "CREATE INDEX IF NOT EXISTS ix_places_email_state ON places(has_email, state)",
+    "CREATE INDEX IF NOT EXISTS ix_places_whatsapp_state ON places(has_whatsapp, state)",
+]
+
+
+def log(message: str) -> None:
+    print(f"{datetime.now().strftime('%H:%M:%S')} {message}", flush=True)
+
+
+def default_db() -> Path:
+    from backend.app.auth import default_auth_dir
+
+    return default_auth_dir() / "data" / "india_places.db"
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    from backend.app.auth import ensure_dir  # Store Python would hide a folder it makes under AppData
+
+    ensure_dir(path.parent)
+    db = sqlite3.connect(path)
+    db.execute("PRAGMA journal_mode=WAL")      # the dashboard can read while this writes
+    db.execute("PRAGMA synchronous=NORMAL")
+    db.execute("PRAGMA cache_size=-131072")    # 128 MB
+    db.executescript(SCHEMA)
+    return db
+
+
+def meta_get(db: sqlite3.Connection, key: str, default: str = "") -> str:
+    row = db.execute("SELECT value FROM load_meta WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def meta_set(db: sqlite3.Connection, key: str, value) -> None:
+    db.execute("INSERT INTO load_meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+               (key, str(value)))
+
+
+def _float(value: str):
+    try:
+        return float(value) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def base_record(label: str, row: dict, cols: Columns) -> tuple:
+    url, reason = row_website(row, cols)
+    values = [(row.get(c) or "").strip() for c in BASE_COLUMNS]
+    for i, c in enumerate(BASE_COLUMNS):
+        if c in ("lat", "lon", "confidence"):
+            values[i] = _float(values[i])
+    emails, whatsapp = row.get("emails") or "", row.get("whatsapp") or ""
+    return (
+        (row.get("overture_id") or "").strip(), *values, label, url, domain_key(url) if url else None,
+        "unknown" if url else "yes", reason or None, "pending" if url else None,
+        int(bool(emails.strip())), int(bool(whatsapp.strip())),
+    )
+
+
+_BASE_INSERT_COLS = ["overture_id", *BASE_COLUMNS, "source_file", "website_checked", "site_domain", "needs_website",
+                     "needs_website_reason", "site_status", "has_email", "has_whatsapp"]
+# A re-run refreshes the listing columns but never undoes what a visit found (those columns are not in the SET list,
+# and the flags keep a found email / WhatsApp).
+BASE_UPSERT = (
+    f"INSERT INTO places ({', '.join(_BASE_INSERT_COLS)}) VALUES ({', '.join('?' * len(_BASE_INSERT_COLS))}) "
+    "ON CONFLICT(overture_id) DO UPDATE SET "
+    + ", ".join(f"{c} = excluded.{c}" for c in [*BASE_COLUMNS, "source_file"])
+    + ", has_email = MAX(excluded.has_email, COALESCE(found_emails, '') != '')"
+    + ", has_whatsapp = MAX(excluded.has_whatsapp, COALESCE(found_whatsapp, '') != '')"
+)
+
+
+def load_base(db: sqlite3.Connection, files: list[Path], batch: int, pause_ms: int, min_free_mb: int,
+              deadline: float) -> str:
+    """'done' or the reason it stopped. Skips the rows a previous run committed (per file)."""
+    stats = {"rows": 0, "skipped": 0, "no_id": 0}
+    for path in files:
+        key = f"base_rows:{path.name}"
+        if meta_get(db, f"base_done:{path.name}") == "1":
+            log(f"base {path.name}: already loaded")
+            continue
+        done = int(meta_get(db, key, "0") or 0)
+        log(f"base {path.name}: starting after row {done:,}")
+        pending, number = [], 0
+        for label, row, cols in iter_rows([path]):
+            number += 1
+            if number <= done:
+                continue
+            record = base_record(label, row, cols)
+            if not record[0]:
+                stats["no_id"] += 1   # no overture_id: nothing to key it on
+            else:
+                pending.append(record)
+            if len(pending) >= batch:
+                db.executemany(BASE_UPSERT, pending)
+                meta_set(db, key, number)
+                db.commit()
+                stats["rows"] += len(pending)
+                pending.clear()
+                if stats["rows"] % 100_000 < batch:
+                    log(f"base {path.name}: row {number:,} ({stats['rows']:,} this run, free RAM {free_ram_mb()} MB)")
+                if free_ram_mb() < min_free_mb:
+                    return f"free RAM below {min_free_mb} MB"
+                if time.monotonic() > deadline:
+                    return "time limit"
+                if pause_ms:
+                    time.sleep(pause_ms / 1000)
+        if pending:
+            db.executemany(BASE_UPSERT, pending)
+            stats["rows"] += len(pending)
+        meta_set(db, key, number)
+        meta_set(db, f"base_done:{path.name}", "1")
+        db.commit()
+        log(f"base {path.name}: done, {number:,} rows in the file")
+    if stats["no_id"]:
+        meta_set(db, "rows_without_overture_id", stats["no_id"])
+        db.commit()
+    return "done"
+
+
+def mark_domain_cap(db: sqlite3.Connection, max_per_domain: int = MAX_PER_DOMAIN) -> int:
+    """URLs past the first `max_per_domain` of a domain (in input order) are never visited by the crawler."""
+    before = db.total_changes   # cursor.rowcount is -1 for a statement that starts with WITH
+    db.execute(
+        """
+        WITH urls AS (SELECT site_domain, website_checked, MIN(id) AS first_id FROM places
+                      WHERE website_checked IS NOT NULL GROUP BY site_domain, website_checked),
+             ranked AS (SELECT website_checked, ROW_NUMBER() OVER (PARTITION BY site_domain ORDER BY first_id) AS n
+                        FROM urls)
+        UPDATE places SET site_status = 'domain_cap'
+        WHERE site_status = 'pending' AND website_checked IN (SELECT website_checked FROM ranked WHERE n > ?)
+        """,
+        (max_per_domain,),
+    )
+    db.commit()
+    return db.total_changes - before
+
+
+def evidence_of(record: dict) -> str:
+    items = []
+    for kind in ("emails", "phones", "whatsapp", "socials"):
+        for item in record.get(kind) or []:
+            items.append({
+                "kind": item.get("detail") if kind == "socials" else kind.rstrip("s"),
+                "value": item.get("value") or "",
+                "source_url": item.get("source_url") or "",
+                "method": item.get("method") or "",
+                "excerpt": (item.get("excerpt") or "")[:EXCERPT_CHARS],
+            })
+    return json.dumps(items, ensure_ascii=False) if items else ""
+
+
+ENRICH_SET = ", ".join(f"{c} = ?" for c in SITE_COLUMNS) + (
+    ", needs_website = ?, found_extra_phones = ?, evidence_json = ?"
+    ", has_email = (COALESCE(emails, '') != '' OR ? != '')"
+    ", has_whatsapp = (COALESCE(whatsapp, '') != '' OR ? != '')"
+)
+
+
+def apply_visit(db: sqlite3.Connection, record: dict) -> int:
+    """Write one visit onto every place listing that website. Returns the number of rows updated."""
+    url = record.get("listed_url")
+    if not url:
+        return 0
+    rows = db.execute("SELECT id, mobile, other_mobiles, landlines FROM places WHERE website_checked = ?",
+                      (url,)).fetchall()
+    if not rows:
+        return 0
+    fields = site_fields(record)
+    found = set(filter(None, fields["found_phones"].split("; ")))
+    evidence = evidence_of(record)
+    needs = "yes" if fields["needs_website_reason"] else "no"
+    base = [fields[c] if fields[c] != "" else None for c in SITE_COLUMNS]   # empty = NULL, as in the base rows
+    for place_id, mobile, other, landlines in rows:
+        own = input_phones({"mobile": mobile, "other_mobiles": other, "landlines": landlines}, PHONE_COLS) if found else set()
+        extra = "; ".join(sorted(found - own)) or None
+        db.execute(f"UPDATE places SET {ENRICH_SET} WHERE id = ?",
+                   (*base, needs, extra, evidence or None, fields["found_emails"], fields["found_whatsapp"], place_id))
+    return len(rows)
+
+
+def load_visits(db: sqlite3.Connection, path: Path, batch: int, pause_ms: int, min_free_mb: int,
+                deadline: float) -> str:
+    """Apply the visits.jsonl lines after the saved byte offset; only complete lines (the crawler may be mid-write)."""
+    offset = int(meta_get(db, "visits_offset", "0") or 0)
+    size = path.stat().st_size
+    if offset > size:   # the checkpoint was replaced by a shorter one: start again
+        offset = 0
+    log(f"enrich: {path} from byte {offset:,} of {size:,}")
+    lines = rows = unreadable = 0
+    with open(path, "rb") as handle:
+        handle.seek(offset)
+        position = offset
+        while position < size:
+            raw = handle.readline()
+            if not raw.endswith(b"\n"):
+                break   # a line still being written: next run
+            position += len(raw)
+            try:
+                record = json.loads(raw)
+            except ValueError:
+                unreadable += 1
+                continue
+            rows += apply_visit(db, record)
+            lines += 1
+            if lines % batch == 0:
+                meta_set(db, "visits_offset", position)
+                db.commit()
+                if lines % (batch * 10) == 0:
+                    log(f"enrich: {lines:,} visits, {rows:,} rows updated, byte {position:,}")
+                if free_ram_mb() < min_free_mb:
+                    return f"free RAM below {min_free_mb} MB"
+                if time.monotonic() > deadline:
+                    return "time limit"
+                if pause_ms:
+                    time.sleep(pause_ms / 1000)
+        meta_set(db, "visits_offset", position)
+        meta_set(db, "visits_lines_unreadable", int(meta_get(db, "visits_lines_unreadable", "0") or 0) + unreadable)
+        meta_set(db, "visits_read_at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        db.commit()
+    log(f"enrich: done, {lines:,} visits applied to {rows:,} rows")
+    return "done"
+
+
+def write_summary(db: sqlite3.Connection) -> dict:
+    """Totals for the page header, kept in load_meta so the page does not count 2.6 M rows on every visit."""
+    one = lambda sql: db.execute(sql).fetchone()[0]  # noqa: E731
+    summary = {
+        "rows": one("SELECT COUNT(*) FROM places"),
+        "needs_website": dict(db.execute("SELECT needs_website, COUNT(*) FROM places GROUP BY needs_website").fetchall()),
+        "has_email": one("SELECT COUNT(*) FROM places WHERE has_email = 1"),
+        "has_found_email": one("SELECT COUNT(*) FROM places WHERE COALESCE(found_emails, '') != ''"),
+        "has_whatsapp": one("SELECT COUNT(*) FROM places WHERE has_whatsapp = 1"),
+        "visited_rows": one("SELECT COUNT(*) FROM places WHERE site_visited_at IS NOT NULL AND site_visited_at != ''"),
+        "with_website": one("SELECT COUNT(*) FROM places WHERE website_checked IS NOT NULL"),
+        "site_status": dict(db.execute("SELECT COALESCE(site_status, 'no_site_listed'), COUNT(*) FROM places "
+                                       "GROUP BY 1 ORDER BY 2 DESC").fetchall()),
+        "states": one("SELECT COUNT(DISTINCT state) FROM places"),
+        "loaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "visits_read_at": meta_get(db, "visits_read_at"),
+    }
+    meta_set(db, "summary", json.dumps(summary))
+    db.commit()
+    return summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--db", type=Path)
+    parser.add_argument("--ready", type=Path, default=INDIA / "READY.txt")
+    parser.add_argument("--input", type=Path, nargs="*", help="CSV files instead of READY.txt (tests, samples)")
+    parser.add_argument("--visits", type=Path, default=INDIA / "enriched" / "visits.jsonl")
+    parser.add_argument("--enrich-only", action="store_true")
+    parser.add_argument("--reenrich", action="store_true", help="read visits.jsonl from the start again")
+    parser.add_argument("--batch", type=int, default=5000)
+    parser.add_argument("--pause-ms", type=int, default=0)
+    parser.add_argument("--min-free-mb", type=int, default=2000)
+    parser.add_argument("--max-minutes", type=float, default=0)
+    args = parser.parse_args(argv)
+
+    started = time.monotonic()
+    deadline = started + args.max_minutes * 60 if args.max_minutes else float("inf")
+    path = args.db or Path(os.environ.get("PLACES_DB") or default_db())
+    db = connect(path)
+    log(f"db {path}")
+    if args.reenrich:
+        meta_set(db, "visits_offset", 0)
+        db.commit()
+
+    if not args.enrich_only:
+        files = args.input or ready_files(args.ready)
+        result = load_base(db, files, args.batch, args.pause_ms, args.min_free_mb, deadline)
+        if result != "done":
+            log(f"stopped: {result}. Run the same command again to continue.")
+            return 3
+        meta_set(db, "base_files", json.dumps([str(f) for f in files]))
+        db.commit()
+    db.execute(INDEXES[0])
+    db.commit()
+    log(f"domain cap: {mark_domain_cap(db):,} rows will not be visited (over {MAX_PER_DOMAIN} sites of one domain)")
+    if args.visits.exists():
+        result = load_visits(db, args.visits, args.batch, args.pause_ms, args.min_free_mb, deadline)
+        if result != "done":
+            log(f"stopped: {result}. Run the same command again to continue.")
+            return 3
+    else:
+        log(f"no {args.visits}: base rows only")
+    for statement in INDEXES[1:]:
+        log(statement.split(" ON ")[0].replace("CREATE INDEX IF NOT EXISTS ", "index "))
+        db.execute(statement)
+        db.commit()
+    db.execute("ANALYZE")
+    summary = write_summary(db)
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    db.close()
+    log(f"done in {time.monotonic() - started:.0f} s: {json.dumps(summary)}")
+    log(f"db size {path.stat().st_size / 1e6:,.0f} MB")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

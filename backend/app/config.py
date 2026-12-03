@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     AUTH_COOKIE_SECURE: bool = False
     # Built frontend (frontend/dist) served at / by the API itself; unset = API only (Vite dev server setup).
     FRONTEND_DIST: Optional[str] = None
+    # India places (scripts/load_india_places.py): its own SQLite file; default
+    # %LOCALAPPDATA%\SiteBlitzLeadGen\data\india_places.db (SSD, outside the repo).
+    PLACES_DB: Optional[str] = None
 
     # === Source API Keys ===
     HUNTER_API_KEY: Optional[str] = None
