@@ -2,7 +2,7 @@
 // route transitions (row 18), progress line signature, reduced motion (row 19).
 import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
-import { Crosshair, Flame, ListChecks, LogOut, Search, Send, Settings } from 'lucide-react'
+import { Crosshair, Flame, ListChecks, LogOut, MapPinned, Search, Send, Settings } from 'lucide-react'
 import api from './services/api'
 import { STEPS, useRoute } from './lib/router'
 import { Ticker } from './components/ui'
@@ -16,6 +16,7 @@ const HotLeadsPage = lazy(() => import('./pages/HotLeadsPage'))
 const OutreachPage = lazy(() => import('./pages/OutreachPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const LeadRadarPage = lazy(() => import('./pages/LeadRadarPage'))
+const PlacesPage = lazy(() => import('./pages/PlacesPage'))
 
 const PAGES = {
   find: FindPage,
@@ -24,6 +25,7 @@ const PAGES = {
   outreach: OutreachPage,
   settings: SettingsPage,
   radar: LeadRadarPage,
+  places: PlacesPage,
 }
 const STEP_ICONS = { find: Search, review: ListChecks, leads: Flame, outreach: Send }
 
@@ -71,7 +73,7 @@ function Header({ route, stats, onSignOut }) {
         initial={entrance ? { '--bar': 0 } : false} animate={{ '--bar': 1 }}
         transition={{ duration: 0.6, ease: ease.entrance }}>
         <a className="brand" href="#/find" style={{ color: 'var(--ink)', textDecoration: 'none' }}>
-          <span className="brand-tile">S</span><span>SiteBlitz Lead Generator</span>
+          <span className="brand-tile">S</span><span className="brand-name">SiteBlitz Lead Generator</span>
         </a>
         <ol className="steps" aria-label="Workflow">
           {STEPS.map((s, i) => (
@@ -90,6 +92,9 @@ function Header({ route, stats, onSignOut }) {
           ))}
         </ol>
         <div className="header-end">
+          <a className="btn btn-sm" href="#/places" aria-current={route === 'places' ? 'page' : undefined} aria-label="India places">
+            <MapPinned size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">India places</span>
+          </a>
           <a className="btn btn-sm" href="#/radar" aria-current={route === 'radar' ? 'page' : undefined}>
             <Crosshair size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Lead Radar</span>
           </a>

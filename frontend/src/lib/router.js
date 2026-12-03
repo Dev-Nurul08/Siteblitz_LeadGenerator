@@ -7,7 +7,7 @@ export const STEPS = [
   { id: 'leads', index: '03', label: 'Hot leads' },
   { id: 'outreach', index: '04', label: 'Outreach' },
 ]
-const ROUTES = ['find', 'review', 'leads', 'outreach', 'settings', 'radar']
+const ROUTES = ['find', 'review', 'leads', 'outreach', 'settings', 'radar', 'places']
 
 function parse() {
   const raw = window.location.hash.replace(/^#\/?/, '')
