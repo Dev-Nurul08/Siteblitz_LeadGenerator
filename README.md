@@ -320,6 +320,13 @@ npm run dev
 ```
 
 * Web Application: **http://localhost:5173** (automatically proxies `/api` and `/health` to the backend)
+* Every `/api` route needs the owner's sign-in (create the account once:
+  `.venv\Scripts\python.exe -m backend.app.auth_cli init`; the password goes to `%LOCALAPPDATA%\SiteBlitzLeadGen\FIRST-PASSWORD.txt`).
+
+### 3b. Permanent dashboard (production, autostart)
+`scripts\serve_dashboard.py` serves the built frontend and the API on `127.0.0.1:8730` and the Tailscale address
+(**http://desktop-ejj0kne-1.tail753754.ts.net:8730/**), started at logon by Task Scheduler. Sign-in, autostart,
+the database and how to load the India CSVs: **[docs/DASHBOARD.md](docs/DASHBOARD.md)**.
 
 ---
 
