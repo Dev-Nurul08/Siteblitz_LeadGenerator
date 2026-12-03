@@ -43,8 +43,10 @@ def log_dir() -> Path:
 
 def redirect_output() -> None:
     """pythonw.exe gives no stdout/stderr; uvicorn, structlog and print all need one."""
+    from backend.app.auth import ensure_dir  # not mkdir: Store Python would hide the folder in its package cache
+
     folder = log_dir()
-    folder.mkdir(parents=True, exist_ok=True)
+    ensure_dir(folder)
     path = folder / "dashboard.log"
     if path.exists() and path.stat().st_size > 5_000_000:
         os.replace(path, path.with_suffix(".log.1"))
@@ -145,10 +147,10 @@ def main(argv: list[str] | None = None) -> int:
     if "0.0.0.0" in hosts:
         parser.error("0.0.0.0 would expose the dashboard on every network: name the addresses")
 
-    if sys.stdout is None or not args.console:
-        redirect_output()
     os.chdir(REPO)
     sys.path.insert(0, str(REPO))
+    if sys.stdout is None or not args.console:
+        redirect_output()
 
     if args.db or "DATABASE_URL" not in os.environ:
         db = Path(args.db or REPO / "siteblitz_leads.db").resolve().as_posix()

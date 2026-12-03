@@ -19,6 +19,7 @@ import hmac
 import json
 import os
 import secrets
+import subprocess
 import threading
 import time
 from collections import deque
@@ -60,6 +61,22 @@ def default_auth_dir() -> Path:
     """%LOCALAPPDATA%\\SiteBlitzLeadGen on Windows, ~/.local/share/SiteBlitzLeadGen elsewhere."""
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
     return Path(base) / "SiteBlitzLeadGen"
+
+
+def ensure_dir(path: Path) -> None:
+    """Create `path` so that every program sees it, not only this Python.
+
+    Python from the Microsoft Store (this PC's .venv) runs as a packaged app: a folder it creates under AppData is
+    redirected into its private package cache (AppData/Local/Packages/PythonSoftwareFoundation.../LocalCache), where
+    Explorer and other programs do not find it. A folder made by a child cmd.exe is real, and files written into an
+    existing real folder stay there (checked 2026-12-04).
+    """
+    path = Path(path)
+    if path.is_dir():
+        return
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mkdir", str(path)], capture_output=True, check=False)
+    path.mkdir(parents=True, exist_ok=True)
 
 
 def generate_password(groups: int = 4, size: int = 5) -> str:
@@ -126,7 +143,7 @@ class OwnerStore:
         if len(password) < 12:
             raise ValueError("The password must be at least 12 characters")
         owner = Owner(username=username, password_hash=hash_password(password), session_secret=secrets.token_bytes(32))
-        self.directory.mkdir(parents=True, exist_ok=True)
+        ensure_dir(self.directory)
         payload = {
             "username": owner.username,
             "password_hash": owner.password_hash,
