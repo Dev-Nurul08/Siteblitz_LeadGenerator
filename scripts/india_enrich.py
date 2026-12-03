@@ -220,7 +220,8 @@ class Columns:
             return [lower[n] for n in names if n in lower]
 
         return cls(website=pick("website", "websites", "url", "web", "site"),
-                   phone=pick("phone", "phones", "mobile", "phone_e164", "mobile_e164", "phone_number"),
+                   phone=pick("phone", "phones", "mobile", "other_mobiles", "landlines", "phone_e164", "mobile_e164",
+                              "phone_number"),
                    city=(pick("city", "town", "locality") or [None])[0],
                    state=(pick("state", "region") or [None])[0])
 

@@ -104,6 +104,19 @@ def test_numbers_in_scripts_comments_and_head_are_not_read():
     assert signals.phones == {}
 
 
+def test_the_india_mobile_export_columns_are_read():
+    # header of IN_mobile_places_part01_of_03.csv (scripts/india_mobile_export.py, 2026-12-03)
+    header = ("mobile,other_mobiles,landlines,name,category,address,city,state,state_from,pincode,pincode_from,lat,"
+              "lon,website,facebook,instagram,linkedin,tiktok,youtube,twitter,whatsapp,linktree,emails,"
+              "online_presence,confidence,source,overture_id").split(",")
+    cols = ie.Columns.of(header)
+    row = {"mobile": "+919825012345", "other_mobiles": "+919725011111; +919725022222", "landlines": "02612345678",
+           "city": "(city not given)", "state": "(state not given)", "website": "http://20mcc.in/"}
+    assert ie.row_website(row, cols) == ("http://20mcc.in", "")
+    assert ie.input_phones(row, cols) == {"+919825012345", "+919725011111", "+919725022222", "+912612345678"}
+    assert ie.row_priority({**row, "city": "Navsari"}, cols) == 0 and ie.row_priority(row, cols) == 2
+
+
 # ---------- WhatsApp ----------
 
 def test_whatsapp_links_need_the_full_number():
