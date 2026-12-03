@@ -37,6 +37,8 @@ dependencies = [
     "anthropic>=2.7.0",
     # Pure-Python language detector used to verify the language the writer declared
     "langdetect>=1.0.9",
+    # Dashboard sign-in: argon2id password hash (backend/app/auth.py). Loads under Smart App Control (2026-12-04).
+    "argon2-cffi>=23.1.0",
     # Validation & Settings
     "pydantic>=2.8.0",
     "pydantic-settings>=2.4.0",

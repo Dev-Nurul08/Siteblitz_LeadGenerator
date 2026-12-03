@@ -38,6 +38,18 @@ class Settings(BaseSettings):
     # === CORS ===
     CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://localhost:3000"]
 
+    # === Dashboard sign-in (backend/app/auth.py) ===
+    # On by default: every /api/ route needs the owner's session. Only the test suite turns it off
+    # (backend/tests/conftest.py); the dashboard launcher (scripts/serve_dashboard.py) forces it on.
+    AUTH_REQUIRED: bool = True
+    # Folder of owner.json (ID + argon2 hash + cookie secret). Default %LOCALAPPDATA%\SiteBlitzLeadGen, outside the repo.
+    AUTH_DIR: Optional[str] = None
+    AUTH_SESSION_DAYS: int = 30
+    # The tailnet address is plain HTTP (WireGuard encrypts it), and browsers drop Secure cookies on HTTP.
+    AUTH_COOKIE_SECURE: bool = False
+    # Built frontend (frontend/dist) served at / by the API itself; unset = API only (Vite dev server setup).
+    FRONTEND_DIST: Optional[str] = None
+
     # === Source API Keys ===
     HUNTER_API_KEY: Optional[str] = None
     GOOGLE_PAGESPEED_API_KEY: Optional[str] = None
