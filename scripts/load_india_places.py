@@ -20,7 +20,11 @@ Fields  every input column, plus website_checked, site_domain, needs_website (ye
         source_url, method, excerpt) and the filter flags has_email (listing or own-site email) / has_whatsapp.
 Resume  idempotent by overture_id (upsert); load_meta keeps the rows done per file and the byte offset reached in
         visits.jsonl, committed with each batch. Run the same command again to continue, or later to pick up new
-        visits (only the new lines are read). --reenrich reads visits.jsonl from the start again.
+        visits (only the new lines are read). --reenrich reads visits.jsonl from the start again; --reload-base
+        reads CSV files already marked done again (a new export under the same names; visit results are kept).
+Search  indexes that carry every filter column (counts never read the 2.3 GB table) and an FTS5 trigram index on
+        the name (any 3+ letter part, rebuilt after a base load). Unfiltered state/category counts are cached in
+        load_meta (facets_unfiltered) with the summary.
 Gentle  --batch rows per transaction (5000), --pause-ms between batches (E: is shared with the crawler),
         --min-free-mb (2000) stops cleanly when free RAM runs low. Nothing is held in memory but one batch.
 
@@ -84,17 +88,27 @@ CREATE TABLE IF NOT EXISTS places (
     has_whatsapp INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS load_meta (key TEXT PRIMARY KEY, value TEXT);
+-- Name search: a LIKE '%x%' reads all 2.3 GB (40 s); a trigram index finds any 3+ letter part of a name at once.
+-- External content: the names are not stored twice. Rebuilt by the loader after a base load (fts_built in load_meta).
+CREATE VIRTUAL TABLE IF NOT EXISTS places_fts USING fts5(name, content='places', content_rowid='id', tokenize='trigram');
 """
 # Built after the bulk insert (faster than keeping them up to date row by row). website first: the enrich step needs it.
+# Every filter index also carries the other filter and facet columns, so a count or a GROUP BY over any mix of
+# state / category / needs_website / has_email / has_whatsapp is read from an index alone, never from the 2.3 GB table.
 INDEXES = [
     "CREATE INDEX IF NOT EXISTS ix_places_website ON places(website_checked)",
-    "CREATE INDEX IF NOT EXISTS ix_places_state_city ON places(state, city COLLATE NOCASE)",
+    "CREATE INDEX IF NOT EXISTS ix_places_state_filters ON places(state, city COLLATE NOCASE, category, needs_website, "
+    "has_email, has_whatsapp)",
     "CREATE INDEX IF NOT EXISTS ix_places_city ON places(city COLLATE NOCASE)",
-    "CREATE INDEX IF NOT EXISTS ix_places_category_state ON places(category, state)",
-    "CREATE INDEX IF NOT EXISTS ix_places_needs_state ON places(needs_website, state)",
-    "CREATE INDEX IF NOT EXISTS ix_places_email_state ON places(has_email, state)",
-    "CREATE INDEX IF NOT EXISTS ix_places_whatsapp_state ON places(has_whatsapp, state)",
+    "CREATE INDEX IF NOT EXISTS ix_places_cat_filters ON places(category, state, needs_website, has_email, has_whatsapp)",
+    "CREATE INDEX IF NOT EXISTS ix_places_needs_filters ON places(needs_website, has_email, has_whatsapp, state, category)",
+    "CREATE INDEX IF NOT EXISTS ix_places_email_filters ON places(has_email, has_whatsapp, state, category)",
+    "CREATE INDEX IF NOT EXISTS ix_places_whatsapp_filters ON places(has_whatsapp, state, category)",
 ]
+# The narrower first versions (2026-12-04 load), replaced by the ones above.
+OLD_INDEXES = ["ix_places_state_city", "ix_places_category_state", "ix_places_needs_state", "ix_places_email_state",
+               "ix_places_whatsapp_state", "ix_places_state_city_cat"]
+FACET_CATEGORIES = 80   # categories listed in the filter (the API uses the same number)
 
 
 def log(message: str) -> None:
@@ -187,6 +201,7 @@ def load_base(db: sqlite3.Connection, files: list[Path], batch: int, pause_ms: i
             if len(pending) >= batch:
                 db.executemany(BASE_UPSERT, pending)
                 meta_set(db, key, number)
+                meta_set(db, "fts_built", 0)   # names may have changed: rebuild the name index at the end
                 db.commit()
                 stats["rows"] += len(pending)
                 pending.clear()
@@ -201,6 +216,7 @@ def load_base(db: sqlite3.Connection, files: list[Path], batch: int, pause_ms: i
         if pending:
             db.executemany(BASE_UPSERT, pending)
             stats["rows"] += len(pending)
+            meta_set(db, "fts_built", 0)
         meta_set(db, key, number)
         meta_set(db, f"base_done:{path.name}", "1")
         db.commit()
@@ -333,8 +349,27 @@ def write_summary(db: sqlite3.Connection) -> dict:
         "visits_read_at": meta_get(db, "visits_read_at"),
     }
     meta_set(db, "summary", json.dumps(summary))
+    # The unfiltered filter lists (1-2 s to count each time): the page opens without filters.
+    facets = {
+        "states": [{"value": v, "count": n} for v, n in
+                   db.execute("SELECT state, COUNT(*) AS n FROM places GROUP BY state ORDER BY n DESC")],
+        "categories": [{"value": v, "count": n} for v, n in
+                       db.execute("SELECT category, COUNT(*) AS n FROM places GROUP BY category ORDER BY n DESC LIMIT ?",
+                                  (FACET_CATEGORIES,))],
+    }
+    meta_set(db, "facets_unfiltered", json.dumps(facets))
     db.commit()
     return summary
+
+
+def build_name_index(db: sqlite3.Connection) -> bool:
+    """Rebuild the trigram name index when a base load wrote rows since the last build. True when it ran."""
+    if meta_get(db, "fts_built") == "1":
+        return False
+    db.execute("INSERT INTO places_fts(places_fts) VALUES ('rebuild')")
+    meta_set(db, "fts_built", 1)
+    db.commit()
+    return True
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -345,6 +380,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--visits", type=Path, default=INDIA / "enriched" / "visits.jsonl")
     parser.add_argument("--enrich-only", action="store_true")
     parser.add_argument("--reenrich", action="store_true", help="read visits.jsonl from the start again")
+    parser.add_argument("--reload-base", action="store_true",
+                        help="read the CSV files again although they are marked done (a new export with the same names)")
     parser.add_argument("--batch", type=int, default=5000)
     parser.add_argument("--pause-ms", type=int, default=0)
     parser.add_argument("--min-free-mb", type=int, default=2000)
@@ -362,6 +399,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.enrich_only:
         files = args.input or ready_files(args.ready)
+        if args.reload_base:
+            db.executemany("DELETE FROM load_meta WHERE key IN (?, ?)",
+                           [(f"base_done:{f.name}", f"base_rows:{f.name}") for f in files])
+            db.commit()
         result = load_base(db, files, args.batch, args.pause_ms, args.min_free_mb, deadline)
         if result != "done":
             log(f"stopped: {result}. Run the same command again to continue.")
@@ -370,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
         db.commit()
     db.execute(INDEXES[0])
     db.commit()
-    log(f"domain cap: {mark_domain_cap(db):,} rows will not be visited (over {MAX_PER_DOMAIN} sites of one domain)")
+    log(f"domain cap: {mark_domain_cap(db):,} more rows will not be visited (over {MAX_PER_DOMAIN} sites of one domain)")
     if args.visits.exists():
         result = load_visits(db, args.visits, args.batch, args.pause_ms, args.min_free_mb, deadline)
         if result != "done":
@@ -378,10 +419,15 @@ def main(argv: list[str] | None = None) -> int:
             return 3
     else:
         log(f"no {args.visits}: base rows only")
+    for name in OLD_INDEXES:
+        db.execute(f"DROP INDEX IF EXISTS {name}")   # names from the constant above, not from input
+    db.commit()
     for statement in INDEXES[1:]:
         log(statement.split(" ON ")[0].replace("CREATE INDEX IF NOT EXISTS ", "index "))
         db.execute(statement)
         db.commit()
+    log("name index: rebuilding" if meta_get(db, "fts_built") != "1" else "name index: up to date")
+    build_name_index(db)
     db.execute("ANALYZE")
     summary = write_summary(db)
     db.execute("PRAGMA wal_checkpoint(TRUNCATE)")

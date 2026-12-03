@@ -120,8 +120,26 @@ def test_rerun_is_idempotent_and_keeps_enrichment(setup):
     db, _, args = setup
     loader.main(args)
     first = rows_by_id(db)
-    assert loader.main(args) == 0
+    assert loader.main(args) == 0                       # files marked done: only new visits are read
     assert rows_by_id(db) == first
+    assert loader.main([*args, "--reload-base"]) == 0   # every row upserted again: same result, visits kept
+    assert rows_by_id(db) == first
+
+
+def test_name_index_follows_a_renamed_place(setup, tmp_path):
+    db, _, args = setup
+    loader.main(args)
+    write_csv(tmp_path / "IN_part01.csv", [{**r, "name": "Renamed Bakery"} if r["overture_id"] == "id-b" else r
+                                           for r in ROWS])
+    assert loader.main([*args, "--reload-base"]) == 0
+    con = sqlite3.connect(db)
+    search = lambda text: [r[0] for r in con.execute(  # noqa: E731
+        "SELECT name FROM places WHERE id IN (SELECT rowid FROM places_fts WHERE places_fts MATCH ?)", (f'"{text}"',))]
+    assert search("bakery") == ["Renamed Bakery"] and search("dead b") == []
+    assert loader.meta_get(con, "fts_built") == "1"
+    facets = json.loads(loader.meta_get(con, "facets_unfiltered"))   # the page's unfiltered lists, counted once
+    assert {s["value"]: s["count"] for s in facets["states"]} == {"Gujarat": 3, "Bihar": 2}
+    con.close()
 
 
 def test_resume_after_a_stop(setup, tmp_path):
@@ -188,8 +206,11 @@ def test_api_summary_and_list_filters(api):
     assert names(has_email="false", has_whatsapp="false") == ["Dead B", "Listing E"]
     assert names(state="Gujarat", city="navsari") == ["Dead B", "Social C"]   # city ignores case
     assert names(category="retail", state="Bihar") == ["Listing E", "Pending D"]
-    assert names(q="%") == []                                                 # % is a character, not a wildcard
+    assert names(q="%%%") == []                                               # % is a character, not a wildcard
     assert names(q="shop") == ["Shop A again"]
+    assert names(q="OP A AG") == ["Shop A again"]                              # any part of the name, any case
+    assert names(q='p "A') == []                                              # a double quote is only a character
+    assert names(q="shop", state="Bihar") == []                               # combines with the other filters
     page = api.get("/api/v1/places", params={"page_size": 2, "page": 2}).json()
     assert (page["total"], page["pages"], len(page["items"])) == (5, 3, 2)
 
@@ -198,6 +219,8 @@ def test_api_rejects_bad_filters(api):
     assert api.get("/api/v1/places", params={"needs_website": "maybe"}).status_code == 422
     assert api.get("/api/v1/places", params={"page_size": 1000}).status_code == 422
     assert api.get("/api/v1/places", params={"state": "x" * 201}).status_code == 422
+    assert api.get("/api/v1/places", params={"q": " ab "}).status_code == 422   # the name index needs 3 letters
+    assert api.get("/api/v1/places/export", params={"q": "ab"}).status_code == 422
 
 
 def test_api_facets(api):

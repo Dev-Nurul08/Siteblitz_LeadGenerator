@@ -32,6 +32,9 @@ from backend.app.config import get_settings
 
 router = APIRouter(prefix="/places", tags=["India places"])
 
+MIN_NAME_SEARCH = 3      # the trigram name index needs 3 letters
+FACET_CATEGORIES = 80    # same number as the loader's cached list
+
 LIST_COLUMNS = ["id", "name", "category", "city", "state", "pincode", "mobile", "emails", "found_emails", "whatsapp",
                 "found_whatsapp", "website", "website_checked", "site_status", "needs_website", "needs_website_reason",
                 "has_email", "has_whatsapp"]
@@ -89,8 +92,10 @@ class PlaceFilters:
             clauses.append("has_whatsapp = ?")
             params.append(int(self.has_whatsapp))
         if self.q:
-            clauses.append("name LIKE ? ESCAPE '\\'")
-            params.append("%" + re.sub(r"([\\%_])", r"\\\1", self.q) + "%")
+            # Trigram index (scripts/load_india_places.py): a quoted phrase matches any part of the name, any case.
+            # Inside the quotes only a double quote is special; it is doubled. The value is still a bound parameter.
+            clauses.append("id IN (SELECT rowid FROM places_fts WHERE places_fts MATCH ?)")
+            params.append('"' + self.q.replace('"', '""') + '"')
         return ("WHERE " + " AND ".join(clauses)) if clauses else "", params
 
     def label(self) -> str:
@@ -110,6 +115,8 @@ def place_filters(
     q: Optional[str] = Query(None, max_length=200),
 ) -> PlaceFilters:
     clean = lambda v: v.strip() if v and v.strip() else None  # noqa: E731
+    if clean(q) and len(clean(q)) < MIN_NAME_SEARCH:
+        raise HTTPException(status_code=422, detail=f"Type at least {MIN_NAME_SEARCH} letters to search by name")
     return PlaceFilters(state if state is None else state.strip(), clean(city), clean(category), needs_website,
                         has_email, has_whatsapp, clean(q))
 
@@ -131,22 +138,22 @@ async def places_summary():
 async def places_facets(f: PlaceFilters = Depends(place_filters)):
     def run():
         with closing(_connect()) as db:
-            where, params = f.where(skip=("state", "city"))
-            states = db.execute(f"SELECT state, COUNT(*) AS n FROM places {where} GROUP BY state ORDER BY n DESC",
-                                params).fetchall()
-            where, params = f.where(skip=("category",))
-            categories = db.execute(f"SELECT category, COUNT(*) AS n FROM places {where} GROUP BY category "
-                                    "ORDER BY n DESC LIMIT 80", params).fetchall()
-            cities = []
-            if f.state is not None:
-                where, params = f.where(skip=("city",))
-                cities = db.execute(f"SELECT city, COUNT(*) AS n FROM places {where} GROUP BY city COLLATE NOCASE "
-                                    "ORDER BY n DESC LIMIT 200", params).fetchall()
-        return {
-            "states": [{"value": r["state"], "count": r["n"]} for r in states],
-            "categories": [{"value": r["category"], "count": r["n"]} for r in categories],
-            "cities": [{"value": r["city"], "count": r["n"]} for r in cities],
-        }
+            # Without filters the loader's counts are used (counting 2.6 M rows takes 1-2 s per list).
+            row = db.execute("SELECT value FROM load_meta WHERE key = 'facets_unfiltered'").fetchone()
+            cached = json.loads(row[0]) if row else {}
+
+            def counts(key: str, column: str, skip: tuple, limit: int, collate: str = "") -> list[dict]:
+                where, params = f.where(skip=skip)
+                if not where and key in cached:
+                    return cached[key]
+                sql = (f"SELECT {column} AS value, COUNT(*) AS n FROM places {where} GROUP BY {column}{collate} "
+                       "ORDER BY n DESC LIMIT ?")   # column / collate are constants from this function, not input
+                return [{"value": r["value"], "count": r["n"]} for r in db.execute(sql, [*params, limit])]
+
+            states = counts("states", "state", ("state", "city"), 10_000)
+            categories = counts("categories", "category", ("category",), FACET_CATEGORIES)
+            cities = counts("cities", "city", ("city",), 200, " COLLATE NOCASE") if f.state is not None else []
+        return {"states": states, "categories": categories, "cities": cities}
     return await run_in_threadpool(run)
 
 
