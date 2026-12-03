@@ -130,10 +130,11 @@ export default function PlacesPage({ params, entrance }) {
     api.places.list({ ...toParams(f), page, page_size: 50 }).then(setData).catch((e) => setError(e.message))
   }, [key, page, summary]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
-  // The name box writes to the hash 400 ms after typing stops.
+  // The name box writes to the hash 400 ms after typing stops, once it has 3 letters (the name index needs 3).
+  const qShort = q.trim().length > 0 && q.trim().length < 3
   useEffect(() => {
-    if (q === f.q) return undefined
-    const id = setTimeout(() => update({ q }), 400)
+    if (q === f.q || qShort) return undefined
+    const id = setTimeout(() => update({ q: q.trim() }), 400)
     return () => clearTimeout(id)
   }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -186,7 +187,8 @@ export default function PlacesPage({ params, entrance }) {
             </select>
           </label>
           <label className="field"><span className="label">Business name</span>
-            <input className="input" value={q} maxLength={200} placeholder="Contains…" onChange={(e) => setQ(e.target.value)} />
+            <input className="input" value={q} maxLength={200} placeholder="Contains… (3+ letters)" onChange={(e) => setQ(e.target.value)} />
+            {qShort && <span className="hint">Type 3 or more letters</span>}
           </label>
         </div>
         <div className="row" style={{ justifyContent: 'space-between' }}>

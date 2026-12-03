@@ -95,10 +95,10 @@ function Header({ route, stats, onSignOut }) {
           <a className="btn btn-sm" href="#/places" aria-current={route === 'places' ? 'page' : undefined} aria-label="India places">
             <MapPinned size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">India places</span>
           </a>
-          <a className="btn btn-sm" href="#/radar" aria-current={route === 'radar' ? 'page' : undefined}>
+          <a className="btn btn-sm" href="#/radar" aria-current={route === 'radar' ? 'page' : undefined} aria-label="Lead Radar">
             <Crosshair size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Lead Radar</span>
           </a>
-          <a className="btn btn-sm" href="#/settings" aria-current={route === 'settings' ? 'page' : undefined}>
+          <a className="btn btn-sm" href="#/settings" aria-current={route === 'settings' ? 'page' : undefined} aria-label="Settings">
             <Settings size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Settings</span>
           </a>
           <button className="btn btn-sm header-signout" type="button" onClick={onSignOut} aria-label="Sign out">

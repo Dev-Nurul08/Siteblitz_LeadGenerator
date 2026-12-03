@@ -15,8 +15,9 @@ const PW = /^Password:\s*(\S+)/m.exec(text)[1]
 const VIEWS = [
   ['all', '#/places'],
   ['gujarat-surat-needs-website', '#/places?state=Gujarat&city=Surat&needs=yes'],
-  ['gujarat-email-whatsapp', '#/places?state=Gujarat&email=1&wa=1'],
   ['category-restaurant-needs-website', '#/places?category=restaurant&needs=yes'],
+  ['name-sweets-gujarat', '#/places?q=sweets&state=Gujarat'],
+  ['gujarat-email-whatsapp', '#/places?state=Gujarat&email=1&wa=1'],   // last: the detail shot opens its first row
 ]
 
 ;(async () => {
@@ -39,12 +40,21 @@ const VIEWS = [
       await page.reload()
       await page.locator('table.data tbody tr, .state h3').first().waitFor({ timeout: 60000 })
       const seconds = (Date.now() - started) / 1000
+      // The per-state counts load in their own request: wait for them too, so the shot shows the whole page.
+      const facets = await page.locator('.state-list li').first().waitFor({ timeout: 60000 }).then(() => (Date.now() - started) / 1000, () => 'timeout')
       await page.waitForTimeout(800)
       await page.screenshot({ path: `${OUT}/${width}-places-${name}.png` })
+      if (width < 768) {   // on a phone the filters fill the first screen: a second shot of the list itself
+        // the table's first rows, just under the fixed header (64 px)
+        await page.evaluate(() => window.scrollTo(0, document.querySelector('table.data').getBoundingClientRect().top + window.scrollY - 72))
+        await page.waitForTimeout(300)
+        await page.screenshot({ path: `${OUT}/${width}-places-${name}-list.png` })
+        await page.evaluate(() => window.scrollTo(0, 0))
+      }
       const pager = await page.locator('.pager > span').first().textContent().catch(() => null)
       const exportLabel = (await page.locator('a[download]').first().textContent().catch(() => '')).trim()
       const overflowX = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
-      report.push({ width, view: name, seconds, pager, exportLabel, overflowX })
+      report.push({ width, view: name, seconds, facets, pager, exportLabel, overflowX })
     }
     await page.locator('table.data tbody tr').first().click()
     await page.locator('#drawer-title').waitFor()

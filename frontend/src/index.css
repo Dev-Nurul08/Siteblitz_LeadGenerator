@@ -97,18 +97,19 @@ a:hover { text-decoration: underline; }
   width: 24px; height: 24px; border-radius: 6px; background: var(--ink); color: var(--bg);
   display: grid; place-items: center; font-size: 13px; font-weight: 600; font-stretch: 125%;
 }
-.steps { display: flex; align-items: center; gap: var(--s2); margin: 0; padding: 0; list-style: none; height: 100%; }
+.steps { display: flex; align-items: center; gap: var(--s2); margin: 0; padding: 0; list-style: none; height: 100%; min-width: 0; }
 .step { position: relative; height: 100%; display: flex; align-items: center; }
 .step a {
   display: flex; align-items: center; gap: var(--s2); height: 100%; padding: 0 var(--s2);
-  color: var(--ink-3); text-decoration: none; font-size: 14px;
+  color: var(--ink-3); text-decoration: none; font-size: 14px; white-space: nowrap;
 }
 .step a:hover { color: var(--ink-2); }
 .step a[aria-current="page"] { color: var(--ink); }
 .step-index { font-family: var(--mono); font-size: 13px; }
 .step-count { font-family: var(--mono); font-size: 13px; color: var(--ink-3); }
 .step-bar { position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; background: var(--accent); }
-.connector { width: 48px; height: 1px; background: var(--line); position: relative; overflow: hidden; }
+/* The lines give way first when the header is tight (four header buttons since the India places page). */
+.connector { width: 48px; min-width: 12px; height: 1px; background: var(--line); position: relative; overflow: hidden; }
 .connector-fill { position: absolute; inset: 0; background: var(--accent); transform-origin: left; }
 .header-end { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
 .bottombar { display: none; }
@@ -400,6 +401,10 @@ td.num, th.num { text-align: right; font-family: var(--mono); }
 
 /* ─── responsive (rows 12, 16) ──────────────────────────────── */
 @media (max-width: 1279px) { .hide-lg { display: none; } }
+/* Below 1366 px the steps and four labelled buttons do not fit side by side: icons only (each has an aria-label). */
+@media (max-width: 1365px) { .header-end .label-text { display: none; } }
+@media (max-width: 1151px) { .brand-name { display: none; } }   /* the S tile stays */
+@media (max-width: 899px) { .step-index { display: none; } }
 @media (max-width: 1023px) {
   :root { --gutter: 24px; }
   .grid-find, .outreach-grid, .draft-grid { grid-template-columns: 1fr; }
