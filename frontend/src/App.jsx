@@ -96,7 +96,7 @@ function Header({ route, stats, onSignOut }) {
           <a className="btn btn-sm" href="#/settings" aria-current={route === 'settings' ? 'page' : undefined}>
             <Settings size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Settings</span>
           </a>
-          <button className="btn btn-sm" type="button" onClick={onSignOut} aria-label="Sign out">
+          <button className="btn btn-sm header-signout" type="button" onClick={onSignOut} aria-label="Sign out">
             <LogOut size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Sign out</span>
           </button>
         </div>

@@ -1,7 +1,7 @@
 // Settings — live source check (each row resolves in real response order) + do-not-contact list.
 import { useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Ban } from 'lucide-react'
+import { Ban, LogOut } from 'lucide-react'
 import api from '../services/api'
 import { date } from '../lib/format'
 import { TitleBlock } from '../components/TitleBlock'
@@ -57,7 +57,14 @@ export default function SettingsPage({ entrance }) {
   }
   return (
     <>
-      <TitleBlock title="Settings" entrance={entrance} text="Where the data comes from, and who must never be contacted." />
+      <TitleBlock title="Settings" entrance={entrance} text="Where the data comes from, and who must never be contacted."
+        actions={(
+          // The phone header has no room for Sign out, so it lives here too. App shows the sign-in on this event.
+          <button className="btn btn-sm" type="button"
+            onClick={() => api.auth.logout().catch(() => {}).finally(() => window.dispatchEvent(new Event('sb:signed-out')))}>
+            <LogOut size={16} strokeWidth={1.75} aria-hidden="true" />Sign out
+          </button>
+        )} />
       <section className="stack">
         <div>
           <div className="panel-head"><h2>Data sources</h2></div>
