@@ -164,6 +164,15 @@ h3 { font-size: 16px; line-height: 24px; font-weight: 500; margin: 0; }
 textarea.input { height: auto; padding: var(--s3); line-height: 22px; }
 .input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .hint { font-size: 13px; line-height: 18px; color: var(--ink-3); }
+
+/* ─── sign-in (backend/app/auth.py) ─────────────────────────── */
+.signin { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: var(--s5) var(--s4); }
+.signin-card { width: 100%; max-width: 400px; }
+.signin-brand { margin-bottom: var(--s5); }
+.signin-title { margin: 0 0 var(--s2); font-size: 32px; line-height: 40px; font-weight: 500; font-stretch: 125%; letter-spacing: -0.03em; }
+.signin-text { margin: 0 0 var(--s5); font-size: 14px; line-height: 22px; }
+.signin-submit { width: 100%; justify-content: center; margin-top: var(--s2); }
+.signin-hint { margin: var(--s4) 0 0; overflow-wrap: anywhere; }
 .switch { display: flex; align-items: center; gap: var(--s3); font-size: 14px; cursor: pointer; }
 .switch input { width: 18px; height: 18px; accent-color: var(--accent); }
 

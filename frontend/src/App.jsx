@@ -2,12 +2,13 @@
 // route transitions (row 18), progress line signature, reduced motion (row 19).
 import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
-import { Crosshair, Flame, ListChecks, Search, Send, Settings } from 'lucide-react'
+import { Crosshair, Flame, ListChecks, LogOut, Search, Send, Settings } from 'lucide-react'
 import api from './services/api'
 import { STEPS, useRoute } from './lib/router'
 import { Ticker } from './components/ui'
 import { refreshStats } from './lib/stats'
 import { ease, ms } from './motion'
+import SignInPage from './pages/SignInPage'
 
 const FindPage = lazy(() => import('./pages/FindPage'))
 const ReviewPage = lazy(() => import('./pages/ReviewPage'))
@@ -56,7 +57,7 @@ function Connector({ index, done }) {
   )
 }
 
-function Header({ route, stats }) {
+function Header({ route, stats, onSignOut }) {
   const counts = {
     find: stats?.jobs,
     review: (stats?.needs_review ?? 0) + (stats?.unassessed ?? 0),
@@ -95,6 +96,9 @@ function Header({ route, stats }) {
           <a className="btn btn-sm" href="#/settings" aria-current={route === 'settings' ? 'page' : undefined}>
             <Settings size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Settings</span>
           </a>
+          <button className="btn btn-sm" type="button" onClick={onSignOut} aria-label="Sign out">
+            <LogOut size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Sign out</span>
+          </button>
         </div>
       </motion.header>
       <nav className="bottombar" aria-label="Workflow">
@@ -111,7 +115,25 @@ function Header({ route, stats }) {
   )
 }
 
+// Owner session (backend/app/auth.py): 'checking' until /auth/me answers, then 'in' or 'out'. Any 401 from the
+// API (the session expired, or the password was changed) fires 'sb:signed-out' and brings the sign-in back.
 export default function App() {
+  const [session, setSession] = useState('checking')
+  useEffect(() => {
+    api.auth.me().then(() => setSession('in')).catch(() => setSession('out'))
+    const out = () => setSession('out')
+    window.addEventListener('sb:signed-out', out)
+    return () => window.removeEventListener('sb:signed-out', out)
+  }, [])
+  const signOut = useCallback(() => {
+    api.auth.logout().catch(() => {}).finally(() => setSession('out'))
+  }, [])
+  if (session === 'checking') return null
+  if (session === 'out') return <SignInPage onSignedIn={() => setSession('in')} />
+  return <Dashboard onSignOut={signOut} />
+}
+
+function Dashboard({ onSignOut }) {
   const { route, params } = useRoute()
   const stats = useStats()
   const reduce = useReducedMotion()
@@ -119,7 +141,7 @@ export default function App() {
   useEffect(() => { refreshStats() }, [route])
   return (
     <MotionConfig reducedMotion="user">
-      <Header route={route} stats={stats} />
+      <Header route={route} stats={stats} onSignOut={onSignOut} />
       <AnimatePresence mode="wait" initial={false}>
         <motion.main key={route} className="page"
           initial={{ opacity: 0, y: reduce ? 0 : 8 }} animate={{ opacity: 1, y: 0 }}
