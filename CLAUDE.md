@@ -18,7 +18,9 @@
 - Writer tests build `Settings(_env_file=None, ...)` so a real `.env` (API key, sender facts) can never make them
   call the API or change their result. Keep it that way.
 - UI / API QA without new installs:
-  - Playwright 1.62 is in the npx cache. Pass `PW_PATH=%LOCALAPPDATA%/npm-cache/_npx/e41f203b7505f1fb/node_modules/playwright`
+  - Playwright 1.62 is in the npx cache. On this PC (DESKTOP-EJJ0KNE, since 2026-12-04) pass
+    `PW_PATH=%LOCALAPPDATA%/npm-cache/_npx/7241b6960e909dee/node_modules/playwright` (the old `e41f203b7505f1fb` folder
+    is empty here; `npx -y playwright@1.62 --version` refills the cache)
     to `docs/qa/tools/ui_sweep.cjs`.
   - Run the backend on a copy of `dev_preview.db` through the `DATABASE_URL` / `DATABASE_URL_SYNC` environment
     variables, never on the original file.
@@ -34,3 +36,7 @@
 - Push: the Claude OS guard blocks a `git push` that carries a redirect or pipe (`2>&1`, `| tail`). Use the bare
   `git push origin phase-01-pipeline-repair`. Vercel production changes (env vars, `--prod`) are denied to Claude by
   the safety classifier: give the founders the commands (`docs/outreach/email-engine-setup.md`).
+- The .venv is Microsoft Store Python: a folder it creates under AppData is hidden in its package cache
+  (`AppData\Local\Packages\PythonSoftwareFoundation...\LocalCache`). Create such folders through cmd.exe /
+  PowerShell first (`backend.app.auth.ensure_dir`). The dashboard (docs/DASHBOARD.md) runs on port 8730 with the owner
+  sign-in; its password file is `%LOCALAPPDATA%\SiteBlitzLeadGen\FIRST-PASSWORD.txt` - never print it.

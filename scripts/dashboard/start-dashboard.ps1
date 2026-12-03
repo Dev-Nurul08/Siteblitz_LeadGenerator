@@ -11,8 +11,9 @@ $TaskName = "SiteBlitz Lead Generator dashboard (logon)"
 $ProjectDir = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 function Get-DashboardProcess {
-    # The .venv pythonw.exe is a launcher that starts the real interpreter as a child: both carry the script path.
-    Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe' OR Name = 'python.exe'" |
+    # The .venv pythonw.exe is a launcher that starts the real interpreter (pythonw3.13.exe for Store Python) as a
+    # child: both carry the script path.
+    Get-CimInstance Win32_Process -Filter "Name LIKE 'python%'" |
         Where-Object { $_.CommandLine -like "*serve_dashboard.py*" }
 }
 
