@@ -55,19 +55,23 @@ import time
 import traceback
 import zipfile
 from collections import Counter, defaultdict, deque
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Optional
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
+import httpx
 import phonenumbers
 import tldextract
 from phonenumbers import Leniency, PhoneNumberFormat, PhoneNumberType
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.app.engines.discovery.overture import social_platform  # noqa: E402
+from backend.app.engines.enrichment import site_visit  # noqa: E402
 from backend.app.engines.enrichment.discovery import NOT_PARSED, ContactDiscoveryEngine, text_window  # noqa: E402
 from backend.app.engines.enrichment.site_visit import visit_site  # noqa: E402
 from backend.app.engines.intelligence.checks import is_listing  # noqa: E402
@@ -81,10 +85,13 @@ TIMEOUT_SECONDS = 10.0
 PARALLEL = 32
 MAX_PER_DOMAIN = 20
 DOMAIN_DELAY_SECONDS = 1.0
+RAMP_SECONDS = 0.25          # worker N starts N x 0.25 s after the first
+RETRY_DELAY_SECONDS = 2.0
 PART_ROWS = 100_000          # rows per CSV part (Excel opens 1,048,576; smaller parts open faster)
 PROGRESS_EVERY = 50          # sites
 # site_visit's notes (kept in step with its wording)
 NO_DNS_NOTE = "Domain has no DNS record"
+UNREACHABLE_TIMEOUT_NOTE = "Site unreachable (timeout)"   # robots.txt, the first request to the site, timed out
 PARKED_NOTE = "Parked / coming-soon page"
 
 ADDED_FIELDS = ["source_file", "needs_website", "needs_website_reason", "website_checked", "site_status",
@@ -608,9 +615,18 @@ class PageSignals:
             near_word = word_end >= 0 and len(before) - word_end <= MAX_WORD_GAP
             if not explicit and not near_word:
                 continue   # a bare 10-digit run (order no., ID, price) is not taken as a phone
+            value = phonenumbers.format_number(match.number, PhoneNumberFormat.E164)
+            groups = [g for g in re.split(r"[\s\-./]+", raw_number) if g]
+            if len(groups) > 1 and (len(re.sub(r"\D", "", groups[-1])) <= 2 or text[match.end:match.end + 1] == ":"):
+                # "Helpline: 18002666868 8:00 AM" matched as one number with the hour glued on: keep only what is
+                # left without that last group, and only if that alone is a valid number
+                trimmed = raw_number[: raw_number.rfind(groups[-1])].rstrip(" -./")
+                parsed = phone_e164(trimmed)
+                if not parsed:
+                    continue
+                value = parsed[0]
             page_numbers += 1
-            self._phone(phonenumbers.format_number(match.number, PhoneNumberFormat.E164), source_url,
-                        "visible_text", text_window(text, raw_number), region=None)
+            self._phone(value, source_url, "visible_text", text_window(text, raw_number), region=None)
         for match in COPYRIGHT.finditer(text):
             years = [int(y) for y in match.groups() if y]
             years = [y for y in years if 1995 <= y <= datetime.now(timezone.utc).year]
@@ -684,11 +700,12 @@ async def enrich_site(url: str, timeout: float = TIMEOUT_SECONDS) -> dict:
             return ENGINE._extract_from_html(html, source_url)
 
         visit = await visit_site(url, extract, timeout=timeout)
-        if attempt == 2 or not (visit.outcome == "failed" and visit.note == NO_DNS_NOTE):
+        if attempt == 2 or not (visit.outcome == "failed" and visit.note in (NO_DNS_NOTE, UNREACHABLE_TIMEOUT_NOTE)):
             break
-        # One retry: under load the local resolver can fail a lookup that works a moment later, and
-        # "domain_not_resolving" marks the row as a sales lead, so it must be a real answer.
-        await asyncio.sleep(2)
+        # One retry: under load the local resolver can fail or stall a lookup that works a moment later.
+        # "domain_not_resolving" marks the row as a sales lead, so it must be a real answer, and a site whose
+        # first request stalled would otherwise be reported dead with nothing read.
+        await asyncio.sleep(RETRY_DELAY_SECONDS)
     record = build_record(url, visit, signals)
     record["attempts"] = attempt
     return record
@@ -707,15 +724,50 @@ def load_done(path: Path) -> set:
     return done
 
 
+# visit_site opens a new httpx client per site, and httpx builds a new SSL context for each one (CA bundle load,
+# ~0.5 s with the event loop blocked on this PC). At 32 sites in parallel that starved every other request: in the
+# 2026-12-03 sample run 32 of 112 sites "timed out" that answered in ~1 s when re-checked one by one. The client
+# below has site_visit.new_client's settings with one shared SSL context (httpx's own default, built once).
+SHARED_SSL = httpx.create_ssl_context()
+
+
+def new_client_shared_ssl(timeout: float = site_visit.TIMEOUT_SECONDS) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(timeout),
+        follow_redirects=True,
+        max_redirects=site_visit.MAX_REDIRECTS,
+        headers={"User-Agent": site_visit.USER_AGENT,
+                 "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8"},
+        event_hooks={"request": [site_visit._guard]},   # the SSRF guard on every hop, as in site_visit
+        verify=SHARED_SSL,
+    )
+
+
 async def run_visits(todo: list[tuple[str, list[str]]], out: Path, parallel: int, timeout: float,
                      rows_per_url: Counter, stats: dict, domain_delay: float = DOMAIN_DELAY_SECONDS) -> None:
     queue = deque(todo)
     total = sum(len(urls) for _, urls in todo)
+    # DNS lookups (the SSRF guard's and the connection's) run in the default thread pool; a quarter of the India
+    # sample's domains no longer resolve and those lookups are slow, so the pool gets room for every worker.
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=max(32, parallel * 3)))
+    original_client = site_visit.new_client
+    site_visit.new_client = new_client_shared_ssl
+    try:
+        await _visit_queue(queue, total, out, parallel, timeout, rows_per_url, stats, domain_delay)
+    finally:
+        site_visit.new_client = original_client
+
+
+async def _visit_queue(queue: deque, total: int, out: Path, parallel: int, timeout: float, rows_per_url: Counter,
+                       stats: dict, domain_delay: float) -> None:
     errors_shown = 0
     with open(out / "visits.jsonl", "a", encoding="utf-8") as sink:
 
-        async def worker() -> None:
+        async def worker(index: int) -> None:
             nonlocal errors_shown
+            # Staggered start: 32 workers opening their first site at the same instant sent ~64 cold DNS lookups
+            # at once, and every one of those first sites "timed out" (2026-12-03 sample, lines 0-31).
+            await asyncio.sleep(index * RAMP_SECONDS)
             while queue:
                 domain, urls = queue.popleft()
                 for position, url in enumerate(urls):   # one site of a domain at a time
@@ -741,7 +793,7 @@ async def run_visits(todo: list[tuple[str, list[str]]], out: Path, parallel: int
                               f"{stats['sites'] / hours:.0f} sites/h, {stats['rows'] / hours:.0f} rows/h, "
                               f"free RAM {free_ram_mb()} MB", flush=True)
 
-        await asyncio.gather(*(worker() for _ in range(max(1, parallel))))
+        await asyncio.gather(*(worker(index) for index in range(max(1, parallel))))
 
 
 async def visit_with_limits(todo, out: Path, parallel: int, timeout: float, rows_per_url: Counter, stats: dict,

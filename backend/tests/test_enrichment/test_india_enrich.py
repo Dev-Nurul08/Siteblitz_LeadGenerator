@@ -15,9 +15,11 @@ import pytest
 
 from backend.app.engines.enrichment.discovery import DiscoveredContact
 from backend.app.engines.enrichment.site_visit import SiteVisit
-from backend.tests.test_enrichment.test_site_visit import HTML, ROBOTS_OPEN, TEXT, serve  # noqa: F401
+from backend.tests.test_enrichment import test_site_visit
+from backend.tests.test_enrichment.test_site_visit import HTML, ROBOTS_OPEN, TEXT
 from scripts import india_enrich as ie
 
+serve = test_site_visit.serve   # local HTTP server fixture with the SSRF guard off for loopback only
 INPUT_FIELDS = ["name", "category", "address", "city", "state", "pincode", "lat", "lon", "phone", "website",
                 "socials", "source"]
 
@@ -85,6 +87,14 @@ def test_text_phones_need_a_prefix_or_a_phone_word():
                                                                        "https://glow.in/contact")
     assert "98250 12345" in first["excerpt"]
     assert signals.phones["+912612345678"]["detail"] == "landline"
+
+
+def test_a_time_after_a_number_is_not_glued_onto_it():
+    signals = ie.PageSignals()
+    # seen on a real page in the 2026-12-03 sample: the hour "8" was read as a 12th digit (+91180026668688)
+    signals.read("<p>India Post Helpline: 18002666868 8:00 AM - 8:00 PM</p>", "https://glow.in/")
+    assert set(signals.phones) == {"+9118002666868"}
+    assert signals.phones["+9118002666868"]["detail"] == "toll_free"
 
 
 def test_numbers_in_scripts_comments_and_head_are_not_read():
@@ -331,3 +341,19 @@ def test_unvisited_rows_are_pending_or_over_the_domain_cap(tmp_path):
     summary = ie.write_outputs([source], plan, out, max_per_domain=2)
     assert [r["site_status"] for r in read_parts(out / "with_website")] == ["pending", "pending", "domain_cap"]
     assert summary["websites_over_domain_cap"] == 1 and summary["rows_visited"] == 0
+
+
+async def test_shared_ssl_client_has_the_site_visit_client_settings(tmp_path):
+    # The run swaps site_visit.new_client for one with a shared SSL context (speed); nothing else may differ,
+    # above all not the SSRF guard hook. The swap is undone after the run.
+    from backend.app.engines.enrichment import site_visit
+
+    async with site_visit.new_client(7) as theirs, ie.new_client_shared_ssl(7) as ours:
+        assert ours.timeout == theirs.timeout
+        assert (ours.follow_redirects, ours.max_redirects) == (theirs.follow_redirects, theirs.max_redirects)
+        assert ours.headers["User-Agent"] == theirs.headers["User-Agent"] == site_visit.USER_AGENT
+        assert ours.headers["Accept"] == theirs.headers["Accept"]
+        assert ours.event_hooks == theirs.event_hooks == {"request": [site_visit._guard], "response": []}
+    before = site_visit.new_client
+    await ie.run_visits([], tmp_path, 1, 1, None, {"sites": 0, "rows": 0, "start": 0})
+    assert site_visit.new_client is before
