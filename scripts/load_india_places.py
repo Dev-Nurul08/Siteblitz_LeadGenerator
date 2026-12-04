@@ -63,6 +63,7 @@ from scripts.india_enrich import (  # noqa: E402
     site_fields,
 )
 from scripts.pool_e1 import free_ram_mb  # noqa: E402
+from backend.app import places_hot as hot  # noqa: E402
 from backend.app import places_ranking as ranking  # noqa: E402
 
 INDIA = Path("E:/SiteBlitz-World-Business-Data/india")
@@ -140,6 +141,7 @@ def connect(path: Path) -> sqlite3.Connection:
     db.execute("PRAGMA cache_size=-131072")    # 128 MB
     db.executescript(SCHEMA)
     ranking.ensure_schema(db)
+    hot.ensure_schema(db)
     return db
 
 
@@ -415,6 +417,18 @@ def iter_tranco(path: Path):
                     yield row[1], int(row[0])
 
 
+def update_hot_leads(db: sqlite3.Connection) -> None:
+    """The hot-lead list (backend/app/places_hot.py, rules in docs/DASHBOARD.md "Hot leads"): rebuilt with the ranks,
+    in SQL. Photos and lead.json files come from scripts/hot_leads_fetch.py and are kept across rebuilds."""
+    started = time.monotonic()
+    result = hot.rebuild(db, log=log)
+    meta_set(db, "hot_version", hot.HOT_VERSION)
+    meta_set(db, "hot_built_at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    meta_set(db, "hot_counts", json.dumps(hot.counts(db)))
+    db.commit()
+    log(f"hot leads: tier 1 {result['tier1']:,}, tier 2 {result['tier2']:,} in {time.monotonic() - started:.0f} s")
+
+
 def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path | None, force: bool) -> None:
     """web_rank, scores, ranks, the state leaderboard and the ranked files (backend/app/places_ranking.py)."""
     full = force or meta_get(db, "score_version") != ranking.SCORE_VERSION
@@ -449,6 +463,8 @@ def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path
     new_ranking = meta_get(db, "rank_version") != ranking.RANK_VERSION   # e.g. a new state alias
     if not (full or changed or new_bands or new_ranking or ranked == 0 or not meta_get(db, "state_leaderboard")):
         log("ranks: nothing changed")
+        if meta_get(db, "hot_version") != hot.HOT_VERSION:
+            update_hot_leads(db)
         return
     started = time.monotonic()
     log(f"ranks: {ranking.rebuild_ranks(db):,} places ranked in {time.monotonic() - started:.0f} s")
@@ -459,6 +475,7 @@ def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path
     meta_set(db, "visits_rows_last_run", 0)
     meta_set(db, "rank_version", ranking.RANK_VERSION)
     db.commit()
+    update_hot_leads(db)
     if ranked_dir:
         from scripts.places_ranked_files import write_ranked_files
 
