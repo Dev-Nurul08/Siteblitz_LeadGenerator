@@ -172,3 +172,9 @@ def test_facebook_page_ids():
                           ("https://www.facebook.com/rupalhospital", None)]:
         m = fetch.FB_ID.search(url)
         assert (m.group(1) if m else None) == expected
+
+
+def test_archived_page_must_name_the_business():
+    assert not fetch.about_this_business("Sanjivani English Medium School", "<title>Best Computer Shop in Mohali</title>")
+    assert fetch.about_this_business("Rupal Hospital", "<h1>Welcome to RUPAL Hospital, Surat</h1>")
+    assert fetch.looks_parked("<p>Domain for Sale. HotelRoyalRegency.com. Request Price.</p>")

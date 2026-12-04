@@ -64,7 +64,16 @@ MAX_PAGE_BYTES = 2_000_000
 PARKED_WORDS = ("domain is for sale", "buy this domain", "this domain may be for sale", "parked free", "sedoparking",
                 "hugedomains", "dan.com", "afternic", "domain has expired", "parkingcrew", "bodis.com",
                 "is parked", "domain name is for sale", "renew this domain", "account suspended",
-                "this account has been suspended", "default web site page", "index of /")
+                "this account has been suspended", "default web site page", "index of /", "domain for sale",
+                "request price", "make an offer", "is available for purchase", "inquire about this domain")
+# Words too common in business names to prove a page is about this business.
+GENERIC_NAME_WORDS = {"hotel", "hotels", "school", "schools", "hospital", "clinic", "resort", "resorts", "academy",
+                      "english", "medium", "high", "public", "private", "international", "dental", "centre", "center",
+                      "india", "indian", "services", "service", "restaurant", "classes", "group", "multispeciality",
+                      "multispecialty", "speciality", "super", "care", "health", "home", "house", "palace", "residency",
+                      "inn", "lodge", "and", "the", "with", "shop", "store", "studio", "salon", "institute", "college",
+                      "senior", "secondary", "convent", "memorial", "trust", "society", "limited", "private", "pvt",
+                      "ltd", "enterprises", "traders", "agency", "developers", "builders", "realty", "realtors"}
 COMING_SOON = re.compile(r"coming soon|under construction|launching soon|site is under|website is under|"
                          r"under maintenance|we.re launching|stay tuned", re.I)
 FB_ID = re.compile(r"facebook\.com/(?:profile\.php\?id=|pages/[^/]+/|p/[^/?#]*-)?(\d{6,20})(?:[/?#]|$)", re.I)
@@ -202,6 +211,17 @@ def page_fields(page: str, base_url: str) -> dict:
     return out
 
 
+def about_this_business(name: str, page: str) -> bool:
+    """A dropped domain is often bought by someone else: the archived page must name the business (one distinctive
+    word of its name, 4+ letters; all words of 4+ letters when none is distinctive)."""
+    words = re.findall(r"[a-z]{4,}", (name or "").lower())
+    distinctive = [w for w in words if w not in GENERIC_NAME_WORDS] or words
+    if not distinctive:
+        return True
+    text = page.lower()
+    return any(w in text for w in distinctive)
+
+
 def looks_parked(page: str) -> bool:
     low = page.lower()
     return any(w in low for w in PARKED_WORDS) or len(text_of(re.sub(r"<(script|style)\b.*?</\1\s*>", " ", page,
@@ -321,7 +341,7 @@ def wayback(client: httpx.Client, saver: Saver, url: str, lead: dict) -> str:
             r = GATE.get(client, "archive", f"https://web.archive.org/web/{ts}id_/{original}", follow_redirects=True)
         except httpx.HTTPError:
             continue
-        if r.status_code != 200 or looks_parked(r.text[:2_000_000]):
+        if r.status_code != 200 or looks_parked(r.text) or not about_this_business(lead["name"], r.text):
             continue
         fields = page_fields(r.text[:2_000_000], original)
         lead["archive_snapshot"] = {"url": f"https://web.archive.org/web/{ts}/{original}",
@@ -336,7 +356,7 @@ def wayback(client: httpx.Client, saver: Saver, url: str, lead: dict) -> str:
             saver.save(client, "archive", f"https://web.archive.org/web/{ts}im_/{img}",
                        "logo" if kind == "logo" else "archived_image", lead["archive_snapshot"]["url"])
         return "snapshot"
-    return "only_parked_copies"
+    return "no_usable_copy"   # parked, someone else's site, or not loading
 
 
 def merge_text(lead: dict, fields: dict, source: str, label: str) -> None:
@@ -388,6 +408,10 @@ def lead_base(row: dict) -> dict:
 def fetch_one(client: httpx.Client, out: Path, row: dict, sources: tuple = ("facebook", "site", "archive")) -> dict:
     lead = lead_base(row)
     folder = out / row["overture_id"]
+    if folder.is_dir():   # a refetch: drop the files this script saved before (NN_kind.ext only), keep anything else
+        for old in folder.iterdir():
+            if re.match(r"^\d{2}_[a-z_]+\.(?:jpg|png|webp|gif|img)$", old.name):
+                old.unlink()
     saver = Saver(folder)
     lead["facebook_status"] = (facebook_picture(client, saver, lead["socials"].get("facebook", ""))
                                if "facebook" in sources else "skipped")
