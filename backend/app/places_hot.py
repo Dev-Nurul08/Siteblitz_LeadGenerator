@@ -19,8 +19,9 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-HOT_VERSION = "2"   # change it with any rule or weight below: the loader then rebuilds the list once
+HOT_VERSION = "3"   # change it with any rule or weight below: the loader then rebuilds the list once
                     # 2: franchise brand names (OYO 7837 ..., FabHotel ..., EuroKids ...) dropped
+                    # 3: hotel chain brands (Mercure, ibis, Lemon Tree, Club Mahindra, ...) dropped
 
 # Tier 1 signals: the business already tried to get online (a domain, a builder page, a social or directory page
 # typed in as "website"). Points = how close it is to buying a website.
@@ -83,7 +84,14 @@ CHAIN_BRANDS = ("oyo", "fabhotel", "fab hotel", "treebo", "zostel", "eurokids", 
                 "more supermarket", "zudio", "pantaloons", "westside", "max fashion", "decathlon", "raymond",
                 "hero ", "honda", "maruti", "hyundai", "tata ", "mahindra", "bajaj", "tvs ", "royal enfield",
                 "yamaha", "suzuki", "kia ", "toyota", "muthoot", "manappuram", "lic ", "hdfc", "icici", "sbi ",
-                "axis", "kotak", "bajaj", "post office", "indian oil", "bharat petroleum", "hp petrol")
+                "axis", "kotak", "bajaj", "post office", "indian oil", "bharat petroleum", "hp petrol",
+                "mercure", "ibis", "novotel", "marriott", "courtyard by marriott", "fairfield by marriott", "vivanta",
+                "ginger", "itc ", "welcomhotel", "fortune park", "fortune select", "fortune inn", "radisson", "hyatt",
+                "hilton", "holiday inn", "crowne plaza", "lemon tree", "red fox", "sterling", "club mahindra",
+                "sarovar", "royal orchid", "regenta", "country inn", "wyndham", "ramada", "howard johnson",
+                "best western", "pride hotel", "clarks inn", "the fern", "mango hotels", "zone by the park",
+                "the lalit", "the oberoi", "trident", "leela", "taj hotel", "the taj", "jw marriott", "four points",
+                "sheraton", "westin", "novotel")
 CHAIN_BRAND_LIKE = tuple(sorted({f"{b}%" if b.endswith(" ") else f"{b} %" for b in CHAIN_BRANDS}
                                 | {b for b in CHAIN_BRANDS if not b.endswith(" ")}))
 

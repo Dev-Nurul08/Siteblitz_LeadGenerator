@@ -190,7 +190,8 @@ with govt / government / municipal / panchayat / Kendriya Vidyalaya / Navodaya /
 health centre / police / post office / ATM / nagar nigam / collectorate / tehsil / railway / sarkari. Franchise
 branches whose names differ (`CHAIN_BRANDS` in `places_hot.py`, name prefixes: OYO, FabHotel, Treebo, EuroKids, Kidzee,
 Apollo, Delhi Public School, Lenskart, Dr Lal, Naturals, Lakme, Domino's, car/bike brands, banks, ...; added in
-`HOT_VERSION` 2 after the first build's top 2,000 showed them).
+`HOT_VERSION` 2 after the first build's top 2,000 showed them). `HOT_VERSION` 3 adds hotel chains (Mercure, ibis, Novotel,
+Marriott, Lemon Tree, Ginger, Radisson, Club Mahindra, Sterling, ...): the next hourly refresh rebuilds the list.
 
 **Not in the data**: ratings, review counts, opening hours and opening date (Overture has none), so "many good
 reviews" and "recently opened" are not scored; a Google Places API key would add them. "Coming soon" pages are seen
