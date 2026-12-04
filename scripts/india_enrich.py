@@ -82,7 +82,10 @@ INDIA = Path("E:/SiteBlitz-World-Business-Data/india")
 DEFAULT_READY = INDIA / "READY.txt"
 DEFAULT_OUT = INDIA / "enriched"
 TIMEOUT_SECONDS = 10.0
-PARALLEL = 32
+# 48 domains at once (was 32, 2026-12-04): at 32 the event loop used ~56% of one core and the workers mostly waited
+# on dead-DNS lookups (27% of sites) and 10 s timeouts. 48 keeps the loop below one core. Politeness is unchanged:
+# each domain is still visited one site at a time with DOMAIN_DELAY_SECONDS between sites, same robots.txt and UA.
+PARALLEL = 48
 MAX_PER_DOMAIN = 20
 DOMAIN_DELAY_SECONDS = 1.0
 RAMP_SECONDS = 0.25          # worker N starts N x 0.25 s after the first
