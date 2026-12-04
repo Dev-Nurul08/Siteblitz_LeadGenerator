@@ -428,7 +428,7 @@ def hot_leads_due(db: sqlite3.Connection) -> bool:
     return (datetime.now(timezone.utc) - built).total_seconds() >= HOT_REBUILD_HOURS * 3600
 
 
-def update_hot_leads(db: sqlite3.Connection) -> None:
+def update_hot_leads(db: sqlite3.Connection, count_file: Path | None = None) -> None:
     """The hot-lead list (backend/app/places_hot.py, rules in docs/DASHBOARD.md "Hot leads"): rebuilt with the ranks,
     in SQL. Photos and lead.json files come from scripts/hot_leads_fetch.py and are kept across rebuilds."""
     started = time.monotonic()
@@ -438,6 +438,15 @@ def update_hot_leads(db: sqlite3.Connection) -> None:
     meta_set(db, "hot_counts", json.dumps(hot.counts(db)))
     db.commit()
     log(f"hot leads: tier 1 {result['tier1']:,}, tier 2 {result['tier2']:,} in {time.monotonic() - started:.0f} s")
+    # The Director's KPI reads the last line (finished = mobile + >= 1 photo); a rebuild can drop fetched leads.
+    if count_file and count_file.parent.is_dir():
+        with open(count_file, "a", encoding="utf-8") as handle:
+            handle.write(f"{hot.counts(db)['finished']}\n")
+
+
+def hot_count_file(ranked_dir: Path | None) -> Path | None:
+    """<india>/hot_leads/COUNT.txt next to <india>/ranked (only for runs that write the ranked files)."""
+    return ranked_dir.parent / "hot_leads" / "COUNT.txt" if ranked_dir else None
 
 
 def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path | None, force: bool) -> None:
@@ -475,7 +484,7 @@ def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path
     if not (full or changed or new_bands or new_ranking or ranked == 0 or not meta_get(db, "state_leaderboard")):
         log("ranks: nothing changed")
         if hot_leads_due(db):
-            update_hot_leads(db)
+            update_hot_leads(db, hot_count_file(ranked_dir))
         return
     started = time.monotonic()
     log(f"ranks: {ranking.rebuild_ranks(db):,} places ranked in {time.monotonic() - started:.0f} s")
@@ -487,7 +496,7 @@ def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path
     meta_set(db, "rank_version", ranking.RANK_VERSION)
     db.commit()
     if hot_leads_due(db):
-        update_hot_leads(db)
+        update_hot_leads(db, hot_count_file(ranked_dir))
     if ranked_dir:
         from scripts.places_ranked_files import write_ranked_files
 
