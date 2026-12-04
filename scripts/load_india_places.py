@@ -25,6 +25,12 @@ Resume  idempotent by overture_id (upsert); load_meta keeps the rows done per fi
 Search  indexes that carry every filter column (counts never read the 2.3 GB table) and an FTS5 trigram index on
         the name (any 3+ letter part, rebuilt after a base load). Unfiltered state/category counts are cached in
         load_meta (facets_unfiltered) with the summary.
+Rank    every place gets a lead score 0-100 with short reasons (backend/app/places_ranking.py, weights in
+        docs/DASHBOARD.md "Lead score"), its rank in its state and in India (place_rank), and the states a leaderboard.
+        Changed rows are rescored in the same transaction as their visit; all rows when the weights change
+        (SCORE_VERSION), after a base load, or with --rescore. web_rank = the place's domain in the Tranco top-1M list
+        (--tranco, loaded again when the file changes). The default run then writes the ranked files: <india>\\ranked\\
+        state_leaderboard.csv, top_500_<State>.csv and India_top_leads_by_state.xlsx (--ranked-dir; tests give none).
 Gentle  --batch rows per transaction (5000), --pause-ms between batches (E: is shared with the crawler),
         --min-free-mb (2000) stops cleanly when free RAM runs low. Nothing is held in memory but one batch.
 
@@ -57,8 +63,10 @@ from scripts.india_enrich import (  # noqa: E402
     site_fields,
 )
 from scripts.pool_e1 import free_ram_mb  # noqa: E402
+from backend.app import places_ranking as ranking  # noqa: E402
 
 INDIA = Path("E:/SiteBlitz-World-Business-Data/india")
+TRANCO = Path("E:/SiteBlitz-World-Business-Data/_work/tranco/top-1m.csv.zip")   # tranco-list.eu, downloaded once
 MAX_PER_DOMAIN = 20   # india_enrich.py --max-per-domain default: URLs past it are never visited (domain_cap)
 EXCERPT_CHARS = 240
 
@@ -125,11 +133,13 @@ def connect(path: Path) -> sqlite3.Connection:
     from backend.app.auth import ensure_dir  # Store Python would hide a folder it makes under AppData
 
     ensure_dir(path.parent)
-    db = sqlite3.connect(path)
+    # 120 s: the hourly refresh and a manual run can overlap; the second one waits instead of failing.
+    db = sqlite3.connect(path, timeout=120)
     db.execute("PRAGMA journal_mode=WAL")      # the dashboard can read while this writes
     db.execute("PRAGMA synchronous=NORMAL")
     db.execute("PRAGMA cache_size=-131072")    # 128 MB
     db.executescript(SCHEMA)
+    ranking.ensure_schema(db)
     return db
 
 
@@ -202,6 +212,7 @@ def load_base(db: sqlite3.Connection, files: list[Path], batch: int, pause_ms: i
                 db.executemany(BASE_UPSERT, pending)
                 meta_set(db, key, number)
                 meta_set(db, "fts_built", 0)   # names may have changed: rebuild the name index at the end
+                meta_set(db, "score_version", "")   # listing columns changed: rescore every row at the end
                 db.commit()
                 stats["rows"] += len(pending)
                 pending.clear()
@@ -217,6 +228,7 @@ def load_base(db: sqlite3.Connection, files: list[Path], batch: int, pause_ms: i
             db.executemany(BASE_UPSERT, pending)
             stats["rows"] += len(pending)
             meta_set(db, "fts_built", 0)
+            meta_set(db, "score_version", "")
         meta_set(db, key, number)
         meta_set(db, f"base_done:{path.name}", "1")
         db.commit()
@@ -266,15 +278,15 @@ ENRICH_SET = ", ".join(f"{c} = ?" for c in SITE_COLUMNS) + (
 )
 
 
-def apply_visit(db: sqlite3.Connection, record: dict) -> int:
-    """Write one visit onto every place listing that website. Returns the number of rows updated."""
+def apply_visit(db: sqlite3.Connection, record: dict) -> list[int]:
+    """Write one visit onto every place listing that website. Returns the ids of the rows updated."""
     url = record.get("listed_url")
     if not url:
-        return 0
+        return []
     rows = db.execute("SELECT id, mobile, other_mobiles, landlines FROM places WHERE website_checked = ?",
                       (url,)).fetchall()
     if not rows:
-        return 0
+        return []
     fields = site_fields(record)
     found = set(filter(None, fields["found_phones"].split("; ")))
     evidence = evidence_of(record)
@@ -285,7 +297,7 @@ def apply_visit(db: sqlite3.Connection, record: dict) -> int:
         extra = "; ".join(sorted(found - own)) or None
         db.execute(f"UPDATE places SET {ENRICH_SET} WHERE id = ?",
                    (*base, needs, extra, evidence or None, fields["found_emails"], fields["found_whatsapp"], place_id))
-    return len(rows)
+    return [r[0] for r in rows]
 
 
 def load_visits(db: sqlite3.Connection, path: Path, batch: int, pause_ms: int, min_free_mb: int,
@@ -297,6 +309,7 @@ def load_visits(db: sqlite3.Connection, path: Path, batch: int, pause_ms: int, m
         offset = 0
     log(f"enrich: {path} from byte {offset:,} of {size:,}")
     lines = rows = unreadable = 0
+    changed: list[int] = []   # ids of this batch: rescored in the same transaction as their visit
     with open(path, "rb") as handle:
         handle.seek(offset)
         position = offset
@@ -310,9 +323,13 @@ def load_visits(db: sqlite3.Connection, path: Path, batch: int, pause_ms: int, m
             except ValueError:
                 unreadable += 1
                 continue
-            rows += apply_visit(db, record)
+            ids = apply_visit(db, record)
+            rows += len(ids)
+            changed.extend(ids)
             lines += 1
             if lines % batch == 0:
+                ranking.rescore_ids(db, changed)
+                changed.clear()
                 meta_set(db, "visits_offset", position)
                 db.commit()
                 if lines % (batch * 10) == 0:
@@ -323,11 +340,14 @@ def load_visits(db: sqlite3.Connection, path: Path, batch: int, pause_ms: int, m
                     return "time limit"
                 if pause_ms:
                     time.sleep(pause_ms / 1000)
+        ranking.rescore_ids(db, changed)
         meta_set(db, "visits_offset", position)
         meta_set(db, "visits_lines_unreadable", int(meta_get(db, "visits_lines_unreadable", "0") or 0) + unreadable)
         meta_set(db, "visits_read_at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
         db.commit()
     log(f"enrich: done, {lines:,} visits applied to {rows:,} rows")
+    meta_set(db, "visits_rows_last_run", rows)
+    db.commit()
     return "done"
 
 
@@ -347,6 +367,9 @@ def write_summary(db: sqlite3.Connection) -> dict:
         "states": one("SELECT COUNT(DISTINCT state) FROM places"),
         "loaded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "visits_read_at": meta_get(db, "visits_read_at"),
+        "score_bands": json.loads(meta_get(db, "score_bands") or "{}"),
+        "ranked_at": meta_get(db, "ranked_at"),
+        "web_rank_list": meta_get(db, "web_rank_source"),
     }
     meta_set(db, "summary", json.dumps(summary))
     # The unfiltered filter lists (1-2 s to count each time): the page opens without filters.
@@ -372,6 +395,74 @@ def build_name_index(db: sqlite3.Connection) -> bool:
     return True
 
 
+def iter_tranco(path: Path):
+    """(domain, rank) from the Tranco CSV ("rank,domain" lines), zipped or plain; streamed, never held whole."""
+    import csv
+    import io
+    import zipfile
+
+    if path.suffix.lower() == ".zip":
+        with zipfile.ZipFile(path) as archive:
+            name = next(n for n in archive.namelist() if n.lower().endswith(".csv"))
+            with archive.open(name) as raw:
+                for row in csv.reader(io.TextIOWrapper(raw, encoding="utf-8")):
+                    if len(row) >= 2 and row[0].strip().isdigit():
+                        yield row[1], int(row[0])
+    else:
+        with open(path, encoding="utf-8", newline="") as handle:
+            for row in csv.reader(handle):
+                if len(row) >= 2 and row[0].strip().isdigit():
+                    yield row[1], int(row[0])
+
+
+def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path | None, force: bool) -> None:
+    """web_rank, scores, ranks, the state leaderboard and the ranked files (backend/app/places_ranking.py)."""
+    full = force or meta_get(db, "score_version") != ranking.SCORE_VERSION
+    if tranco and tranco.is_file():
+        stat = tranco.stat()
+        source = f"{tranco.name} {stat.st_size} {int(stat.st_mtime)}"
+        if meta_get(db, "web_rank_source") != source:
+            started = time.monotonic()
+            count = ranking.load_web_ranks(db, iter_tranco(tranco))
+            meta_set(db, "web_rank_source", source)
+            db.commit()
+            log(f"web rank: {count:,} Tranco domains loaded in {time.monotonic() - started:.0f} s")
+            full = True
+        elif full:
+            ranking.apply_web_ranks(db)   # new base rows: their domains looked up
+    elif tranco:
+        log(f"web rank: no {tranco} (skipped)")
+    if full:
+        started = time.monotonic()
+        log(f"score: {ranking.build_category_values(db):,} categories; scoring every row")
+        ranking.rescore_all(db, log=log)
+        meta_set(db, "score_version", ranking.SCORE_VERSION)
+        db.commit()
+        log(f"score: every row in {time.monotonic() - started:.0f} s")
+    for statement in ranking.RANK_INDEXES:
+        db.execute(statement)
+        db.commit()
+    changed = int(meta_get(db, "visits_rows_last_run", "0") or 0)
+    ranked = db.execute("SELECT COUNT(*) FROM place_rank").fetchone()[0]
+    if not (full or changed or ranked == 0 or not meta_get(db, "state_leaderboard")):
+        log("ranks: nothing changed")
+        return
+    started = time.monotonic()
+    log(f"ranks: {ranking.rebuild_ranks(db):,} places ranked in {time.monotonic() - started:.0f} s")
+    board = ranking.build_leaderboard(db)
+    meta_set(db, "state_leaderboard", json.dumps(board))
+    meta_set(db, "score_bands", json.dumps(ranking.score_bands(board)))
+    meta_set(db, "ranked_at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    meta_set(db, "visits_rows_last_run", 0)
+    db.commit()
+    if ranked_dir:
+        from scripts.places_ranked_files import write_ranked_files
+
+        started = time.monotonic()
+        written = write_ranked_files(db, ranked_dir, board, log=log)
+        log(f"ranked files: {written} files in {ranked_dir} in {time.monotonic() - started:.0f} s")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--db", type=Path)
@@ -386,7 +477,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pause-ms", type=int, default=0)
     parser.add_argument("--min-free-mb", type=int, default=2000)
     parser.add_argument("--max-minutes", type=float, default=0)
+    parser.add_argument("--rescore", action="store_true", help="score every row again (scores change with the weights)")
+    parser.add_argument("--tranco", type=Path, help=f"Tranco top-1M list (default {TRANCO} for the default database)")
+    parser.add_argument("--ranked-dir", type=Path,
+                        help=f"where the ranked CSV / xlsx files go (default {INDIA / 'ranked'} for the default database)")
     args = parser.parse_args(argv)
+    # The real files only for the real database: a test (--db) never touches E: unless it asks.
+    production = args.db is None and not os.environ.get("PLACES_DB")
+    tranco = args.tranco or (TRANCO if production else None)
+    ranked_dir = args.ranked_dir or (INDIA / "ranked" if production else None)
 
     started = time.monotonic()
     deadline = started + args.max_minutes * 60 if args.max_minutes else float("inf")
@@ -428,6 +527,7 @@ def main(argv: list[str] | None = None) -> int:
         db.commit()
     log("name index: rebuilding" if meta_get(db, "fts_built") != "1" else "name index: up to date")
     build_name_index(db)
+    update_ranking(db, tranco, ranked_dir, args.rescore)
     db.execute("ANALYZE")
     summary = write_summary(db)
     db.execute("PRAGMA wal_checkpoint(TRUNCATE)")

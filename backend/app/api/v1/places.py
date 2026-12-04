@@ -5,7 +5,9 @@ india_places.db). Read-only here; every query is parameterised and filters are a
 
 GET /places/summary          totals written by the loader (no 2.6 M-row count on every page view)
 GET /places/facets           rows per state / category (and per city of the chosen state) under the other filters
-GET /places                  one page of rows
+GET /places                  one page of rows; sort=id (default) | score (best first: India order, or the state's
+                             order when a state is chosen) | state_rank (the #1 of every state, then every #2, ...)
+GET /places/leaderboard      states ranked by hot leads (computed by the loader, backend/app/places_ranking.py)
 GET /places/export           the filtered rows as CSV (streamed)
 GET /places/{id}             one row with its evidence (each found email / phone / WhatsApp / social + source page)
 """
@@ -27,6 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from backend.app import places_ranking as ranking
 from backend.app.auth import default_auth_dir
 from backend.app.config import get_settings
 
@@ -37,8 +40,9 @@ FACET_CATEGORIES = 80    # same number as the loader's cached list
 
 LIST_COLUMNS = ["id", "name", "category", "city", "state", "pincode", "mobile", "emails", "found_emails", "whatsapp",
                 "found_whatsapp", "website", "website_checked", "site_status", "needs_website", "needs_website_reason",
-                "has_email", "has_whatsapp"]
-EXPORT_COLUMNS = ["overture_id", "name", "category", "address", "city", "state", "pincode", "lat", "lon", "mobile",
+                "has_email", "has_whatsapp", "other_mobiles", "landlines", "found_extra_phones", "score",
+                "score_reasons", "web_rank", "confidence"]
+EXPORT_COLUMNS = ["score", "score_reasons", "web_rank", "overture_id", "name", "category", "address", "city", "state", "pincode", "lat", "lon", "mobile",
                   "other_mobiles", "landlines", "emails", "whatsapp", "website", "facebook", "instagram", "linkedin",
                   "youtube", "twitter", "needs_website", "needs_website_reason", "site_status", "site_final_url",
                   "site_https", "site_mobile_friendly_hint", "site_tech", "site_copyright_year", "found_emails",
@@ -94,7 +98,7 @@ class PlaceFilters:
         if self.q:
             # Trigram index (scripts/load_india_places.py): a quoted phrase matches any part of the name, any case.
             # Inside the quotes only a double quote is special; it is doubled. The value is still a bound parameter.
-            clauses.append("id IN (SELECT rowid FROM places_fts WHERE places_fts MATCH ?)")
+            clauses.append("places.id IN (SELECT rowid FROM places_fts WHERE places_fts MATCH ?)")
             params.append('"' + self.q.replace('"', '""') + '"')
         return ("WHERE " + " AND ".join(clauses)) if clauses else "", params
 
@@ -157,20 +161,56 @@ async def places_facets(f: PlaceFilters = Depends(place_filters)):
     return await run_in_threadpool(run)
 
 
+def _page_sql(f: PlaceFilters, sort: str, where: str) -> str:
+    """The ids of one page in the chosen order. Only constants of this module go into the SQL text."""
+    if sort == "score":
+        # The rank indexes hold score order already: SQLite walks them and stops after the page (no 2.6 M sort).
+        index = "ix_places_rank_state" if f.state is not None else "ix_places_rank"
+        return (f"SELECT places.id FROM places INDEXED BY {index} {where} ORDER BY {ranking.RANK_ORDER} "
+                "LIMIT ? OFFSET ?")
+    if sort == "state_rank":
+        return (f"SELECT places.id FROM place_rank INDEXED BY ix_place_rank_order JOIN places ON places.id = place_rank.id "
+                f"{where} ORDER BY place_rank.state_rank, place_rank.india_rank LIMIT ? OFFSET ?")
+    return f"SELECT places.id FROM places {where} ORDER BY places.id LIMIT ? OFFSET ?"
+
+
 @router.get("")
 async def list_places(
     f: PlaceFilters = Depends(place_filters),
     page: int = Query(1, ge=1, le=100_000),
     page_size: int = Query(50, ge=1, le=100),
+    sort: Literal["id", "score", "state_rank"] = Query("id"),
 ):
     def run():
         where, params = f.where()
         with closing(_connect()) as db:
             total = db.execute(f"SELECT COUNT(*) FROM places {where}", params).fetchone()[0]
-            rows = db.execute(f"SELECT {', '.join(LIST_COLUMNS)} FROM places {where} ORDER BY id LIMIT ? OFFSET ?",
-                              [*params, page_size, (page - 1) * page_size]).fetchall()
-        return {"items": [dict(r) for r in rows], "total": total, "page": page, "page_size": page_size,
+            ids = [r[0] for r in db.execute(_page_sql(f, sort, where), [*params, page_size, (page - 1) * page_size])]
+            rows = db.execute(
+                f"SELECT {', '.join('p.' + c for c in LIST_COLUMNS)}, r.state_rank, r.india_rank "
+                "FROM places p LEFT JOIN place_rank r ON r.id = p.id WHERE p.id IN (SELECT value FROM json_each(?))",
+                (json.dumps(ids),)).fetchall()
+        order = {place_id: n for n, place_id in enumerate(ids)}
+        items = sorted((dict(r) for r in rows), key=lambda item: order[item["id"]])
+        return {"items": items, "total": total, "page": page, "page_size": page_size, "sort": sort,
                 "pages": (total + page_size - 1) // page_size}
+    return await run_in_threadpool(run)
+
+
+@router.get("/leaderboard")
+async def state_leaderboard(min_places: int = Query(ranking.LEADERBOARD_MIN_PLACES, ge=0, le=10_000_000)):
+    """States ranked by hot leads, with totals, average score and the share needing a website / with WhatsApp /
+    with email. Written by the loader (two index scans over 2.6 M rows), read here as one stored value."""
+    def run():
+        with closing(_connect()) as db:
+            row = db.execute("SELECT value FROM load_meta WHERE key = 'state_leaderboard'").fetchone()
+            ranked_at = db.execute("SELECT value FROM load_meta WHERE key = 'ranked_at'").fetchone()
+        if row is None:
+            raise HTTPException(status_code=503, detail="Scores are not computed yet. Run scripts/load_india_places.py")
+        states = [s for s in json.loads(row[0]) if s["rank"] is not None or s["places"] >= min_places]
+        return {"states": states, "hot_score": ranking.HOT_SCORE, "warm_score": ranking.WARM_SCORE,
+                "ranked_states": sum(1 for s in states if s["rank"] is not None),
+                "ranked_at": ranked_at[0] if ranked_at else None}
     return await run_in_threadpool(run)
 
 
@@ -223,9 +263,11 @@ async def get_place(place_id: int):
     def run():
         with closing(_connect()) as db:
             row = db.execute("SELECT * FROM places WHERE id = ?", (place_id,)).fetchone()
+            rank = db.execute("SELECT state_rank, india_rank FROM place_rank WHERE id = ?", (place_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Place not found")
         data = dict(row)
+        data["state_rank"], data["india_rank"] = (rank[0], rank[1]) if rank else (None, None)
         try:
             data["evidence"] = json.loads(data.pop("evidence_json") or "[]")
         except ValueError:
