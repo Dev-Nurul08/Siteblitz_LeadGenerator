@@ -444,7 +444,9 @@ def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path
         db.commit()
     changed = int(meta_get(db, "visits_rows_last_run", "0") or 0)
     ranked = db.execute("SELECT COUNT(*) FROM place_rank").fetchone()[0]
-    if not (full or changed or ranked == 0 or not meta_get(db, "state_leaderboard")):
+    bands = json.loads(meta_get(db, "score_bands") or "{}")
+    new_bands = bands.get("hot_score") != ranking.HOT_SCORE or bands.get("warm_score") != ranking.WARM_SCORE
+    if not (full or changed or new_bands or ranked == 0 or not meta_get(db, "state_leaderboard")):
         log("ranks: nothing changed")
         return
     started = time.monotonic()

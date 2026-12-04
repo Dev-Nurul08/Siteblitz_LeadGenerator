@@ -115,9 +115,11 @@ loop over rows). Order: score DESC, then map confidence DESC, then id. Ranks liv
 | D. Map confidence (max 8) | round(Overture confidence 0..1 x 8) | 0-8 |
 | E. Online presence (max 7) | distinct social kinds (facebook, instagram, linkedin, youtube, twitter) in the listing or on the site | 1 kind 4, 2+ kinds 7 |
 
-The total is clamped to 0..100. **Bands: hot >= 75, warm 60-74, cool < 60.** Hot means, for example: no website (45) +
-mobile (8) + WhatsApp or email (6-7) + a mid or premium category (11-15) + good map confidence; a business with a
-working modern site cannot reach 75. Change a weight in `places_ranking.py`, bump `SCORE_VERSION`, and the next loader
+The total is clamped to 0..100. **Bands: hot >= 80, warm 70-79, cool < 70.** Hot means, for example: no website (45) +
+mobile (8) + email (6) + a mid category (11) + good map confidence (7) + a social page (4) = 81; a business with a
+working modern site cannot reach 80. First run (2026-12-04, 2,598,248 rows): hot 172,377 (6.6 %), warm 1,029,419,
+cool 1,396,452; top score 93; 260,294 places (9,675 domains, nearly all chains: IOCL, HDFC Ergo, Muthoot, ...) have a
+`web_rank`. Change a weight in `places_ranking.py`, bump `SCORE_VERSION`, and the next loader
 run rescores every row.
 
 - **web_rank**: the place's registered domain (`site_domain`) in the Tranco top-1M list (tranco-list.eu, free,

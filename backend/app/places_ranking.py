@@ -54,10 +54,11 @@ CONFIDENCE_MAX = 8
 SOCIAL_ONE = 4
 SOCIAL_TWO_PLUS = 7
 
-# Bands. Hot = the top band: no website (or a dead / parked / social-only one) and reachable on WhatsApp or email,
-# or a weak site in a high-value category with every contact channel.
-HOT_SCORE = 75
-WARM_SCORE = 60
+# Bands. Hot = the top band (score 80+, 6.6 % of India on 2026-12-04): no working website and, on top of the mobile,
+# WhatsApp or email plus a mid / premium category or social pages. A place with a working modern site cannot reach it.
+# Warm = 70-79 (mostly: no website + one more contact channel). Changing a band needs no rescore.
+HOT_SCORE = 80
+WARM_SCORE = 70
 LEADERBOARD_MIN_PLACES = 1000   # "states" with fewer rows are typos (a city in the state field): listed, not ranked
 NOT_A_STATE = "(state not given)"
 SOCIAL_KINDS = ("facebook", "instagram", "linkedin", "youtube", "twitter")

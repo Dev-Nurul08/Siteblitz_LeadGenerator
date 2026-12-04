@@ -27,7 +27,7 @@ const STATE_ROWS = 24
 const VIEWS = [{ value: '', label: 'All places' }, { value: 'top', label: 'Top leads' }]
 const LEADERBOARD_ROWS = 10
 // Bands from the API (hot_score / warm_score); these are only the first-paint fallback (places_ranking.py).
-const band = (score, hot = 75, warm = 60) => (score >= hot ? ['Hot', 'chip-hot'] : score >= warm ? ['Warm', 'chip-warm'] : ['Cool', 'chip-outline'])
+const band = (score, hot = 80, warm = 70) => (score >= hot ? ['Hot', 'chip-hot'] : score >= warm ? ['Warm', 'chip-warm'] : ['Cool', 'chip-outline'])
 
 const nice = (s) => (s ? s.replaceAll('_', ' ') : '—')
 const toParams = (f) => ({
