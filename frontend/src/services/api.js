@@ -60,6 +60,7 @@ export const api = {
     facets: async (params = {}) => request(`/api/v1/places/facets?${qs(params)}`),
     list: async (params = {}) => request(`/api/v1/places?${qs(params)}`),
     leaderboard: async () => request('/api/v1/places/leaderboard'),
+    hot: async (params = {}) => request(`/api/v1/places/hot?${qs(params)}`),
     get: async (id) => request(`/api/v1/places/${id}`),
     exportUrl: (params = {}) => `/api/v1/places/export?${qs(params)}`,
   },

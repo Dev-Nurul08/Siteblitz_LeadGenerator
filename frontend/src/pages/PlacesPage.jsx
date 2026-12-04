@@ -8,6 +8,7 @@ import api from '../services/api'
 import { go } from '../lib/router'
 import { num, date } from '../lib/format'
 import { TitleBlock } from '../components/TitleBlock'
+import IndiaHotLeads from './IndiaHotLeads'
 import { DelayedSkeleton, Drawer, ErrorBanner, Segmented, StateBlock, Ticker } from '../components/ui'
 
 const NEEDS = [['', 'All'], ['yes', 'Needs a website'], ['no', 'Has a website'], ['unknown', 'Website not checked yet']]
@@ -24,7 +25,7 @@ const STATUS = {
   blocked_private_address: 'Private address (not visited)',
 }
 const STATE_ROWS = 24
-const VIEWS = [{ value: '', label: 'All places' }, { value: 'top', label: 'Top leads' }]
+const VIEWS = [{ value: '', label: 'All places' }, { value: 'top', label: 'Top leads' }, { value: 'hot', label: 'Hot leads + photos' }]
 const LEADERBOARD_ROWS = 10
 // Bands from the API (hot_score / warm_score); these are only the first-paint fallback (places_ranking.py).
 const band = (score, hot = 80, warm = 70) => (score >= hot ? ['Hot', 'chip-hot'] : score >= warm ? ['Warm', 'chip-warm'] : ['Cool', 'chip-outline'])
@@ -165,7 +166,12 @@ function Detail({ id }) {
   )
 }
 
-export default function PlacesPage({ params, entrance }) {
+// view=hot is its own component (IndiaHotLeads): a different element type, so switching views remounts cleanly.
+export default function PlacesPage(props) {
+  return props.params.view === 'hot' ? <IndiaHotLeads {...props} views={VIEWS} /> : <PlacesMain {...props} />
+}
+
+function PlacesMain({ params, entrance }) {
   const f = { state: params.state, city: params.city || '', category: params.category || '', needs: params.needs || '', email: params.email === '1', wa: params.wa === '1', q: params.q || '', view: params.view === 'top' ? 'top' : '' }
   const top = f.view === 'top'
   const page = Math.max(1, Number(params.page) || 1)

@@ -59,6 +59,8 @@ MIN_IMAGE_SIDE = 150    # px; smaller is an icon or a spacer
 MIN_LOGO_SIDE = 48      # a logo may be small, a favicon is not a logo
 ARCHIVE_IMAGES = 5      # image requests per lead through the archive (the slowest, most limited source)
 TIMEOUT = 20.0
+DEADLINE = 30.0         # seconds for one whole request: a server dripping bytes must not hold a source's turn
+MAX_PAGE_BYTES = 2_000_000
 PARKED_WORDS = ("domain is for sale", "buy this domain", "this domain may be for sale", "parked free", "sedoparking",
                 "hugedomains", "dan.com", "afternic", "domain has expired", "parkingcrew", "bodis.com",
                 "is parked", "domain name is for sale", "renew this domain", "account suspended",
@@ -81,6 +83,34 @@ def log(message: str) -> None:
     print(f"{datetime.now().strftime('%H:%M:%S')} {message}", flush=True)
 
 
+class Fetched:
+    """A response read with a byte cap and a total deadline (httpx's timeout is per read, not per request)."""
+
+    def __init__(self, status_code: int, headers, content: bytes, url: str) -> None:
+        self.status_code, self.headers, self.content, self.url = status_code, headers, content, url
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8", "replace")
+
+    def json(self):
+        return json.loads(self.content)
+
+
+def bounded_get(client: httpx.Client, url: str, max_bytes: int, **kw) -> Fetched:
+    started = time.monotonic()
+    chunks, size = [], 0
+    with client.stream("GET", url, **kw) as r:
+        for chunk in r.iter_bytes():
+            chunks.append(chunk)
+            size += len(chunk)
+            if size > max_bytes:
+                raise httpx.ReadError(f"over {max_bytes} bytes")
+            if time.monotonic() - started > DEADLINE:
+                raise httpx.ReadTimeout(f"over {DEADLINE} s")
+        return Fetched(r.status_code, r.headers, b"".join(chunks), str(r.url))
+
+
 class Gate:
     """At most one request at a time per source, SOURCE_GAP seconds apart."""
 
@@ -88,13 +118,13 @@ class Gate:
         self.locks = {k: threading.Lock() for k in SOURCE_GAP}
         self.last = {k: 0.0 for k in SOURCE_GAP}
 
-    def get(self, client: httpx.Client, source: str, url: str, **kw) -> httpx.Response:
+    def get(self, client: httpx.Client, source: str, url: str, max_bytes: int = MAX_PAGE_BYTES, **kw) -> Fetched:
         with self.locks[source]:
             wait = self.last[source] + SOURCE_GAP[source] - time.monotonic()
             if wait > 0:
                 time.sleep(wait)
             try:
-                return client.get(url, **kw)
+                return bounded_get(client, url, max_bytes, **kw)
             finally:
                 self.last[source] = time.monotonic()
 
@@ -116,21 +146,23 @@ def robots_allows(client: httpx.Client, url: str) -> bool:
     parts = urlparse(url)
     base = f"{parts.scheme}://{parts.netloc}"
     with _ROBOTS_LOCK:
-        if base not in _ROBOTS:
-            parser = RobotFileParser()
-            try:
-                r = GATE.get(client, "site", base + "/robots.txt")
-                if r.status_code in (401, 403):
-                    parser.disallow_all = True
-                elif r.status_code >= 400:
-                    parser.allow_all = True
-                else:
-                    parser.parse(r.text.splitlines())
-            except httpx.HTTPError:
-                parser.allow_all = True   # no robots.txt reachable: the crawler treats it the same way
-            _ROBOTS[base] = parser
-        parser = _ROBOTS[base]
-    return parser.can_fetch(USER_AGENT, url)
+        known = _ROBOTS.get(base)
+    if known is None:
+        # Fetched outside the lock: one slow robots.txt must not stop the other workers.
+        known = RobotFileParser()
+        try:
+            r = GATE.get(client, "site", base + "/robots.txt")
+            if r.status_code in (401, 403):
+                known.disallow_all = True
+            elif r.status_code >= 400:
+                known.allow_all = True
+            else:
+                known.parse(r.text.splitlines())
+        except (httpx.HTTPError, UnicodeError):
+            known.allow_all = True   # no robots.txt reachable: the crawler treats it the same way
+        with _ROBOTS_LOCK:
+            _ROBOTS[base] = known
+    return known.can_fetch(USER_AGENT, url)
 
 
 def page_fields(page: str, base_url: str) -> dict:
@@ -188,7 +220,7 @@ class Saver:
         if len(self.files) >= MAX_PHOTOS:
             return None
         try:
-            r = GATE.get(client, source, url)
+            r = GATE.get(client, source, url, max_bytes=MAX_IMAGE_BYTES)
         except httpx.HTTPError:
             return None
         kind_ok = r.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -251,7 +283,7 @@ def own_site(client: httpx.Client, saver: Saver, url: str, lead: dict) -> str:
         return "not_loading"
     if r.status_code != 200 or "html" not in r.headers.get("content-type", ""):
         return f"http_{r.status_code}"
-    page = r.text[:2_000_000]
+    page = r.text
     if looks_parked(page):
         return "parked"
     fields = page_fields(page, str(r.url))
@@ -397,24 +429,24 @@ EXPORT_COLUMNS = ["hot_rank", "tier", "hot_score", "finished", "photos", "signal
 
 def export(db: sqlite3.Connection, out: Path) -> dict:
     """hot_leads.csv / .xlsx of every fetched lead (finished first) and per-state tier counts; COUNT.txt line."""
+    # From the database, not the lead.json files: E: is the crawler's busy disk (one file read ~0.5 s there).
     rows = []
-    for folder, in db.execute("SELECT m.folder FROM hot_lead_media m JOIN hot_lead h ON h.id = m.id "
-                              "ORDER BY m.photos = 0, h.hot_rank"):
-        path = Path(folder) / "lead.json"
-        if not path.is_file():
-            continue
-        x = json.loads(path.read_text(encoding="utf-8"))
+    media = "m.photos, m.files_json, m.facebook_status, m.description, m.folder"
+    for r in db.execute(f"{LEAD_SQL.replace('FROM hot_lead h', ', ' + media + ' FROM hot_lead h')} "
+                        "JOIN hot_lead_media m ON m.id = h.id ORDER BY m.photos = 0, h.hot_rank"):
+        x = lead_base(dict(r))
+        files = json.loads(r["files_json"] or "[]")
+        archived = next((f["source"] for f in files if f["source"].startswith("https://web.archive.org/")), None)
         rows.append({
-            "hot_rank": x["hot_rank"], "tier": x["tier"], "hot_score": x["hot_score"], "finished": x["finished"],
-            "photos": len(x["photos"]), "signal": x["signal"], "reasons": x["reasons"], "name": x["name"],
+            "hot_rank": x["hot_rank"], "tier": x["tier"], "hot_score": x["hot_score"], "finished": r["photos"] >= 1,
+            "photos": len(files), "signal": x["signal"], "reasons": x["reasons"], "name": x["name"],
             "category": x["category"], "mobile": x["mobile"], "whatsapp": "; ".join(x["whatsapp"]),
             "emails": "; ".join(x["emails"]), "other_phones": "; ".join(x["other_phones"]), "address": x["address"],
             "city": x["city"], "state": x["state"], "pincode": x["pincode"], "map_link": x["map_link"],
             "facebook": x["socials"].get("facebook"), "instagram": x["socials"].get("instagram"),
             "website_listed": x["website"]["checked"], "website_status": x["website"]["status"],
-            "archive_snapshot": (x.get("archive_snapshot") or {}).get("url"),
-            "description": (x.get("description") or {}).get("text"), "facebook_status": x["facebook_status"],
-            "folder": folder, "overture_id": x["overture_id"]})
+            "archive_snapshot": archived, "description": r["description"], "facebook_status": r["facebook_status"],
+            "folder": r["folder"], "overture_id": x["overture_id"]})
     out.mkdir(parents=True, exist_ok=True)
     with open(out / "hot_leads.csv", "w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, EXPORT_COLUMNS)

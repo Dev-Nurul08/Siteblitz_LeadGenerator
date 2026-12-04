@@ -490,3 +490,20 @@ td.num, th.num { text-align: right; font-family: var(--mono); }
 .text-warning { color: var(--review); }
 .text-danger { color: var(--error); }
 .border-base { border-color: var(--line); }
+
+/* India hot leads (PlacesPage view=hot, IndiaHotLeads.jsx): photo cards, 1-4 columns. */
+.hot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s3); }
+.hot-card { padding: 0; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+.hot-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hot-photo { position: relative; aspect-ratio: 4 / 3; background: var(--surface-2, #f2f2f2); display: grid; place-items: center; }
+.hot-photo > img:first-child { width: 100%; height: 100%; object-fit: cover; }
+.hot-nophoto { display: inline-flex; gap: 6px; align-items: center; color: var(--ink-3); font-size: 13px; }
+.hot-logo { position: absolute; left: 10px; bottom: 10px; width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 2px solid var(--surface); background: var(--surface); }
+.hot-count { position: absolute; right: 10px; top: 10px; background: var(--surface); }
+.hot-body { padding: var(--s3); display: flex; flex-direction: column; gap: 6px; }
+.hot-name { margin: 2px 0 0; font-size: 16px; line-height: 22px; }
+.hot-contact { gap: 6px; }
+.hot-contact a.chip { text-decoration: none; }
+.hot-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.hot-gallery figure { margin: 0; }
+.hot-gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; display: block; }

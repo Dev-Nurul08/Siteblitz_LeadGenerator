@@ -152,6 +152,75 @@ run rescores every row.
   `sort=state_rank` (every state's #1, then every #2, ...), default `sort=id`. Every filter still applies. Each row
   carries `score`, `score_reasons`, `web_rank`, `state_rank`, `india_rank`.
 
+### Hot leads (India places, 2026-12-04)
+The businesses with a mobile number that most likely buy a website now. Code: `backend/app/places_hot.py` (SQL; the
+loader rebuilds the list with the ranks), photos and `lead.json` by `scripts/hot_leads_fetch.py`, API
+`GET /api/v1/places/hot`, page **India places -> Hot leads + photos** (`#/places?view=hot`).
+
+**Tier 1 = they already tried to get online** (one signal, the first that matches):
+
+| Signal | Rule (columns) | Points |
+|---|---|---|
+| `parked_page` | the listed domain shows a parking / for-sale page | 40 |
+| `domain_not_resolving` | the listed domain has no DNS (lapsed), and it is under a real public suffix (a typo such as `hospital.inlUD` is dropped) | 38 |
+| `site_down` | the site does not load (timeout, server error), DNS fine | 36 |
+| `free_builder` | the site is live on a free builder subdomain (blogspot, wixsite, godaddysites, business.site, site123, wordpress.com, netlify, ...) | 34 |
+| `site_redirects_to_social` | the listed site forwards to Facebook / Instagram | 34 |
+| `social_only` | a social page typed in as the website | 32 |
+| `site_redirects_to_listing` / `listing_only` | the "website" is a directory page (Justdial, IndiaMART, ...) | 30 |
+| `whatsapp_only` | no website, a WhatsApp number listed | 28 |
+
+**Tier 2 = no website at all** (`no_website`, 22 points) **and** a category where a site pays (value A or B below)
+**and** map confidence >= 0.7.
+
+Hot score 0-100 = signal points (max 40) + category value (A 25: clinics, dentists, hospitals, diagnostics, vets,
+ayurveda/homeopathy, real estate, builders, architects, interior designers, hotels/resorts/lodging, lawyers,
+accountants/tax, schools/coaching/tutoring/colleges, wedding/banquet venues, manufacturers; B 18: restaurants, cafes,
+bakeries, sweets, caterers, salons/spa/beauty, gyms/yoga/dance, car/bike showrooms, furniture, jewellery, clothing,
+electronics, travel, photography, printing, IT/computer, insurance, pharmacy, opticians, building supply; other 8)
++ trust round(Overture confidence x 20) + reach (mobile 5, WhatsApp 5, email 3, extra phone 2). Order: tier, score,
+confidence, id -> `hot_rank`.
+
+**Dropped** (never listed): no mobile or no name; map confidence < 0.5 (often closed or a duplicate); the own domain
+in the Tranco top 1M; chains (the same name 15+ times in India, the same Facebook page on 3+ places, the same own
+domain on 3+ places); categories with government, place of worship, religious, ATM, bank, credit union, stock broker,
+fuel, utility, historic site, landmark, police, post office, public service, library, community service, NGO,
+cemetery, stations, airport, embassy, military, court, political, charity, telecom, monument, or no category; names
+with govt / government / municipal / panchayat / Kendriya Vidyalaya / Navodaya / Zilla Parishad / Anganwadi / primary
+health centre / police / post office / ATM / nagar nigam / collectorate / tehsil / railway / sarkari.
+
+**Not in the data**: ratings, review counts, opening hours and opening date (Overture has none), so "many good
+reviews" and "recently opened" are not scored; a Google Places API key would add them. "Coming soon" pages are seen
+only when the fetch step loads a page (`coming_soon` in `hot_lead_media`).
+
+First build (2026-12-04, 2,598,248 places): **tier 1 127,824** (lapsed domain 96,844, site down 16,970, free builder
+6,000, WhatsApp only 3,967, directory as website 2,467, parked 1,303, goes to a directory 136, goes to social 126,
+social page as website 11), **tier 2 211,879**. Chains found: 2,173 names, 87 shared Facebook pages, 17,085 shared
+domains; 665 typo domains. Rebuild time 6-9 min (the hourly refresh adds it when ranks change); `HOT_VERSION` change =
+rebuilt once on the next run.
+
+**Photos** (`scripts/hot_leads_fetch.py`, best `hot_rank` first; one request at a time per source, 0.5-1.5 s apart,
+crawler UA, 30 s / 2-4 MB cap per request):
+1. Facebook page picture: `graph.facebook.com/<page id>/picture?redirect=0` (documented, no token; numeric page ids
+   only). `is_silhouette` = no picture; an error = the page is gone (the lead is then not "finished"). Note: that
+   host's robots.txt says `Disallow: /` (it is an API host, not pages); the call count is one per lead.
+2. Their own page when it still loads (free builder, directory): robots.txt first; og:image, logo, large images,
+   description, headings, "coming soon" text.
+3. Wayback Machine (archive.org) for lapsed / parked / dead domains: the newest snapshot that is not a parking page
+   (then one before 2023); logo, up to 5 images, description, headings - often the business's own old site.
+Not used: Instagram, Facebook pages themselves, Google Maps, Justdial (robots.txt or a login).
+
+Files: `E:\SiteBlitz-World-Business-Data\india\hot_leads\<overture_id>\lead.json` + `NN_<kind>.<ext>`
+(kinds: facebook_profile, logo, site_image, archived_image), `hot_leads.csv` / `hot_leads.xlsx` (sheets Hot leads,
+Per state, Per signal) and `COUNT.txt` (a new last line after every run = leads with a mobile and >= 1 photo).
+
+```
+.venv\Scripts\python.exe -X utf8 scripts\hot_leads_fetch.py --tier 1 --limit 1000 --sources facebook,site
+.venv\Scripts\python.exe -X utf8 scripts\hot_leads_fetch.py --tier 2 --limit 500 --sources facebook
+.venv\Scripts\python.exe -X utf8 scripts\hot_leads_fetch.py --tier 1 --limit 300 --refetch      (adds the archive)
+.venv\Scripts\python.exe -X utf8 scripts\hot_leads_fetch.py --state Gujarat --limit 200
+```
+
 ### Workflow database
 - **The old database did not come over to this PC.** The transfer kit (`ShivamTransfer-2026-12-03`, inventory line 90)
   left out the 137 MB of git-ignored local data: `siteblitz_leads.db` (38 MB) and the `city_test*.db` files. Which of

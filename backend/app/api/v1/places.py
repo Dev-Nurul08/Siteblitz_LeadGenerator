@@ -9,6 +9,9 @@ GET /places                  one page of rows; sort=id (default) | score (best f
                              order when a state is chosen) | state_rank (the #1 of every state, then every #2, ...)
 GET /places/leaderboard      states ranked by hot leads (computed by the loader, backend/app/places_ranking.py)
 GET /places/export           the filtered rows as CSV (streamed)
+GET /places/hot              hot leads (backend/app/places_hot.py): tier / state / finished filters, best first, with
+                             the photos scripts/hot_leads_fetch.py saved; counts per tier and state
+GET /places/hot/{id}/files/{name}   one saved photo of a hot lead (only names listed in its media row)
 GET /places/{id}             one row with its evidence (each found email / phone / WhatsApp / social + source page)
 """
 
@@ -26,9 +29,10 @@ from pathlib import Path
 from typing import Iterator, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from backend.app import places_hot as hot
 from backend.app import places_ranking as ranking
 from backend.app.auth import default_auth_dir
 from backend.app.config import get_settings
@@ -263,6 +267,93 @@ async def export_places(f: PlaceFilters = Depends(place_filters)):
     filename = f"india-places-{f.label()}-{datetime.now().strftime('%Y-%m-%d')}.csv"
     return StreamingResponse(rows(), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+HOT_COLUMNS = ["h.id", "h.hot_rank", "h.tier", "h.hot_score", "h.signal", "h.hot_reasons", "h.state_canonical",
+               "p.name", "p.category", "p.address", "p.city", "p.pincode", "p.mobile", "p.other_mobiles", "p.landlines",
+               "p.whatsapp", "p.found_whatsapp", "p.emails", "p.found_emails", "p.facebook", "p.instagram",
+               "p.website_checked", "p.site_status", "p.confidence", "p.lat", "p.lon", "m.photos", "m.logo",
+               "m.files_json", "m.facebook_status", "m.site_check", "m.coming_soon", "m.description", "m.fetched_at"]
+SAVED_FILE = re.compile(r"^\d{2}_[a-z_]+\.(?:jpg|png|webp|gif|img)$")
+
+
+def _hot_tables(db: sqlite3.Connection) -> bool:
+    return db.execute("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('hot_lead', 'hot_lead_media')").fetchone()[0] == 2
+
+
+@router.get("/hot")
+async def hot_leads(
+    tier: Optional[int] = Query(None, ge=1, le=2),
+    state: Optional[str] = Query(None, max_length=200),
+    finished: Optional[bool] = Query(None, description="true: only leads with at least one saved photo"),
+    page: int = Query(1, ge=1, le=100_000),
+    page_size: int = Query(24, ge=1, le=100),
+):
+    """Hot leads best first (hot_rank), with their saved photos. Counts per tier / signal / state come from the
+    loader (load_meta hot_counts); the finished count is live (hot_lead_media is small)."""
+    def run():
+        with closing(_connect()) as db:
+            if not _hot_tables(db):
+                raise HTTPException(status_code=503, detail="Hot leads are not built yet. Run scripts/load_india_places.py")
+            clauses, params = [], []
+            if tier:
+                clauses.append("h.tier = ?")
+                params.append(tier)
+            if state and state.strip():
+                clauses.append("h.state_canonical = ?")
+                params.append(state.strip())
+            if finished is True:
+                clauses.append("m.photos >= 1")
+            elif finished is False:
+                clauses.append("COALESCE(m.photos, 0) = 0")
+            where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+            joins = "FROM hot_lead h JOIN places p ON p.id = h.id LEFT JOIN hot_lead_media m ON m.id = h.id"
+            total = db.execute(f"SELECT COUNT(*) FROM hot_lead h LEFT JOIN hot_lead_media m ON m.id = h.id {where}",
+                               params).fetchone()[0]
+            rows = db.execute(f"SELECT {', '.join(HOT_COLUMNS)} {joins} {where} ORDER BY h.hot_rank LIMIT ? OFFSET ?",
+                              [*params, page_size, (page - 1) * page_size]).fetchall()
+            stored = db.execute("SELECT value FROM load_meta WHERE key = 'hot_counts'").fetchone()
+            built = db.execute("SELECT value FROM load_meta WHERE key = 'hot_built_at'").fetchone()
+            finished_total = db.execute("SELECT COUNT(*) FROM hot_lead h JOIN hot_lead_media m ON m.id = h.id "
+                                        "WHERE m.photos >= 1").fetchone()[0]
+            fetched_total = db.execute("SELECT COUNT(*) FROM hot_lead_media").fetchone()[0]
+        items = []
+        for r in rows:
+            item = dict(r)
+            try:
+                item["files"] = json.loads(item.pop("files_json") or "[]")
+            except ValueError:
+                item["files"] = []
+            items.append(item)
+        counts = json.loads(stored[0]) if stored else {}
+        return {"items": items, "total": total, "page": page, "page_size": page_size,
+                "pages": (total + page_size - 1) // page_size,
+                "tiers": counts.get("tiers", {}), "signals": counts.get("signals", {}),
+                "states": counts.get("states", []), "finished": finished_total, "fetched": fetched_total,
+                "built_at": built[0] if built else None, "signal_labels": {k: v[1] for k, v in hot.SIGNALS.items()}}
+    return await run_in_threadpool(run)
+
+
+@router.get("/hot/{place_id}/files/{name}")
+async def hot_lead_file(place_id: int, name: str):
+    """A saved photo: the name must match the saver's pattern and be listed for this lead; the path must stay inside
+    the lead's folder."""
+    if not SAVED_FILE.match(name):
+        raise HTTPException(status_code=404, detail="File not found")
+
+    def run():
+        with closing(_connect()) as db:
+            row = db.execute("SELECT folder, files_json FROM hot_lead_media WHERE id = ?", (place_id,)).fetchone()
+        if row is None or not row["folder"]:
+            raise HTTPException(status_code=404, detail="File not found")
+        listed = {f.get("file") for f in json.loads(row["files_json"] or "[]")}
+        folder = Path(row["folder"]).resolve()
+        path = (folder / name).resolve()
+        if name not in listed or path.parent != folder or not path.is_file():
+            raise HTTPException(status_code=404, detail="File not found")
+        return path
+    path = await run_in_threadpool(run)
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("/{place_id}")
