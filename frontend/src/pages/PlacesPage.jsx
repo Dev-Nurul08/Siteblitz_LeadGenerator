@@ -1,8 +1,9 @@
 // India places: the India mobile-number places (2.6 M) and what the website visits found so far
 // (scripts/load_india_places.py, backend/app/api/v1/places.py). Filters live in the hash (#/places?state=...),
-// so a filtered list can be bookmarked and the Back button works.
+// so a filtered list can be bookmarked and the Back button works. view=top: the "Top leads" view - places by lead
+// score (backend/app/places_ranking.py, weights in docs/DASHBOARD.md "Lead score") and the states ranked by hot leads.
 import { Fragment, useCallback, useEffect, useState } from 'react'
-import { Download, Mail, MessageCircle, SearchX } from 'lucide-react'
+import { Download, Mail, MessageCircle, Phone, SearchX, Trophy } from 'lucide-react'
 import api from '../services/api'
 import { go } from '../lib/router'
 import { num, date } from '../lib/format'
@@ -23,12 +24,68 @@ const STATUS = {
   blocked_private_address: 'Private address (not visited)',
 }
 const STATE_ROWS = 24
+const VIEWS = [{ value: '', label: 'All places' }, { value: 'top', label: 'Top leads' }]
+const LEADERBOARD_ROWS = 10
+// Bands from the API (hot_score / warm_score); these are only the first-paint fallback (places_ranking.py).
+const band = (score, hot = 75, warm = 60) => (score >= hot ? ['Hot', 'chip-hot'] : score >= warm ? ['Warm', 'chip-warm'] : ['Cool', 'chip-outline'])
 
 const nice = (s) => (s ? s.replaceAll('_', ' ') : '—')
 const toParams = (f) => ({
   state: f.state, city: f.city, category: f.category, needs_website: f.needs,
   has_email: f.email ? 'true' : undefined, has_whatsapp: f.wa ? 'true' : undefined, q: f.q,
 })
+
+function ContactChips({ x }) {
+  const wa = x.found_whatsapp || x.whatsapp
+  const email = x.found_emails || x.emails
+  const extra = x.other_mobiles || x.landlines || x.found_extra_phones
+  return (
+    <span className="contact-chips">
+      {x.mobile && <span className="chip chip-outline" title={x.mobile}><Phone size={12} strokeWidth={2} aria-hidden="true" />Mobile</span>}
+      {wa && <span className="chip chip-lead" title={wa}><MessageCircle size={12} strokeWidth={2} aria-hidden="true" />WhatsApp</span>}
+      {email && <span className="chip chip-lead" title={email}><Mail size={12} strokeWidth={2} aria-hidden="true" />Email</span>}
+      {extra && <span className="chip chip-outline" title={extra}>+ phone</span>}
+    </span>
+  )
+}
+
+function Leaderboard({ board, error, state, onPick }) {
+  const [all, setAll] = useState(false)
+  if (error) return <div className="panel leaderboard"><ErrorBanner message={`Could not load the state ranking. ${error}`} /></div>
+  if (!board) return <div className="panel leaderboard"><DelayedSkeleton rows={6} /></div>
+  const ranked = board.states.filter((s) => s.rank !== null)
+  const shown = all ? ranked : ranked.slice(0, LEADERBOARD_ROWS)
+  return (
+    <section className="panel leaderboard" aria-labelledby="lb-h">
+      <div className="panel-head">
+        <h3 id="lb-h"><Trophy size={16} strokeWidth={1.75} aria-hidden="true" /> States by hot leads</h3>
+        <span className="hint">Hot = score {board.hot_score}+ · {ranked.length} states{board.ranked_at ? ` · ranked ${date(board.ranked_at)}` : ''}</span>
+      </div>
+      <div className="table-wrap">
+        <table className="data">
+          <thead><tr><th className="num">#</th><th>State</th><th className="num">Hot leads</th><th className="num hide-sm">Places</th><th className="num">Avg score</th><th className="num hide-sm">Need a website</th><th className="num hide-sm">WhatsApp</th><th className="num hide-sm">Email</th></tr></thead>
+          <tbody>
+            {shown.map((s) => (
+              <tr key={s.state} aria-selected={state === s.state} tabIndex={0} onClick={() => onPick(state === s.state ? undefined : s.state)}
+                onKeyDown={(e) => e.key === 'Enter' && onPick(state === s.state ? undefined : s.state)}>
+                <td className="num">{s.rank}</td>
+                <td>{s.state}</td>
+                <td className="num">{num(s.hot_leads)}</td>
+                <td className="num hide-sm">{num(s.places)}</td>
+                <td className="num">{s.avg_score.toFixed(1)}</td>
+                <td className="num hide-sm">{s.pct_needs_website.toFixed(1)}%</td>
+                <td className="num hide-sm">{s.pct_whatsapp.toFixed(1)}%</td>
+                <td className="num hide-sm">{s.pct_email.toFixed(1)}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {ranked.length > LEADERBOARD_ROWS && <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setAll(!all)}>{all ? `Show top ${LEADERBOARD_ROWS}` : `Show all ${ranked.length} states`}</button>}
+      <p className="hint" style={{ margin: '8px 0 0' }}>Pick a state for its top leads. States with fewer than 1,000 places (typos in the map data) and “(state not given)” are not ranked.</p>
+    </section>
+  )
+}
 
 function NeedsChip({ value }) {
   const [label, cls] = NEEDS_CHIP[value] || NEEDS_CHIP.unknown
@@ -49,6 +106,18 @@ function Detail({ id }) {
         <div className="row"><NeedsChip value={p.needs_website} />{p.needs_website_reason && <span className="chip chip-outline">{REASONS[p.needs_website_reason] || nice(p.needs_website_reason)}</span>}</div>
       </div>
       <div className="drawer-body">
+        {p.score !== null && p.score !== undefined && (
+          <section aria-labelledby="score-h">
+            <h3 id="score-h" style={{ marginBottom: 8 }}>Lead score</h3>
+            <dl className="kv">
+              <dt>Score</dt><dd><span className="num">{p.score}</span> / 100 <span className={`chip ${band(p.score)[1]}`}>{band(p.score)[0]}</span></dd>
+              <dt>Why</dt><dd>{p.score_reasons || '—'}</dd>
+              {p.state_rank && <><dt>Rank in state</dt><dd className="num">#{num(p.state_rank)} in {p.state || '(empty)'}</dd></>}
+              {p.india_rank && <><dt>Rank in India</dt><dd className="num">#{num(p.india_rank)}</dd></>}
+              {p.web_rank && <><dt>Web popularity</dt><dd>Tranco top-1M #{num(p.web_rank)}</dd></>}
+            </dl>
+          </section>
+        )}
         <section aria-labelledby="listing-h">
           <h3 id="listing-h" style={{ marginBottom: 8 }}>Listing (Overture Maps)</h3>
           <dl className="kv">
@@ -97,7 +166,8 @@ function Detail({ id }) {
 }
 
 export default function PlacesPage({ params, entrance }) {
-  const f = { state: params.state, city: params.city || '', category: params.category || '', needs: params.needs || '', email: params.email === '1', wa: params.wa === '1', q: params.q || '' }
+  const f = { state: params.state, city: params.city || '', category: params.category || '', needs: params.needs || '', email: params.email === '1', wa: params.wa === '1', q: params.q || '', view: params.view === 'top' ? 'top' : '' }
+  const top = f.view === 'top'
   const page = Math.max(1, Number(params.page) || 1)
   const key = JSON.stringify(f)
   const [summary, setSummary] = useState(null)
@@ -107,6 +177,8 @@ export default function PlacesPage({ params, entrance }) {
   const [selected, setSelected] = useState(null)
   const [q, setQ] = useState(f.q)
   const [allStates, setAllStates] = useState(false)
+  const [board, setBoard] = useState(null)
+  const [boardError, setBoardError] = useState(null)
 
   const update = useCallback((changes, keepPage = false) => {
     const next = { ...f, ...changes }
@@ -114,10 +186,15 @@ export default function PlacesPage({ params, entrance }) {
     go('places', {
       state: next.state, city: next.city, category: next.category, needs: next.needs,
       email: next.email ? '1' : undefined, wa: next.wa ? '1' : undefined, q: next.q, page: keepPage ? changes.page : undefined,
+      view: next.view || undefined,
     })
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { api.places.summary().then(setSummary).catch((e) => setError(e.message)) }, [])
+  useEffect(() => {
+    if (!top || board) return
+    api.places.leaderboard().then(setBoard).catch((e) => setBoardError(e.message))
+  }, [top]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (summary && !summary.loaded) return
     setFacets(null)
@@ -127,7 +204,7 @@ export default function PlacesPage({ params, entrance }) {
     if (summary && !summary.loaded) return
     setError(null)
     setData(null)
-    api.places.list({ ...toParams(f), page, page_size: 50 }).then(setData).catch((e) => setError(e.message))
+    api.places.list({ ...toParams(f), page, page_size: 50, sort: top ? 'score' : undefined }).then(setData).catch((e) => setError(e.message))
   }, [key, page, summary]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load() }, [load])
   // The name box writes to the hash 400 ms after typing stops, once it has 3 letters (the name index needs 3).
@@ -140,7 +217,7 @@ export default function PlacesPage({ params, entrance }) {
 
   const filtered = f.state !== undefined || f.city || f.category || f.needs || f.email || f.wa || f.q
   const states = facets?.states || []
-  const top = states[0]?.count || 1
+  const most = states[0]?.count || 1
   const shownStates = allStates ? states : states.slice(0, STATE_ROWS)
   const exportHref = api.places.exportUrl(toParams(f))
   const items = data?.items || []
@@ -158,8 +235,14 @@ export default function PlacesPage({ params, entrance }) {
       <TitleBlock title="India places" entrance={entrance}
         text="Every India business with a mobile number on the map (Overture Maps), and what a visit to its own website found: emails, extra phones, WhatsApp and social pages, each with the page it was on."
         actions={<a className="btn" href={exportHref} download><Download size={16} strokeWidth={1.75} aria-hidden="true" />Export CSV{data ? ` (${num(data.total)})` : ''}</a>} />
+      <div className="row places-view">
+        <Segmented id="places-view" value={f.view} onChange={(v) => update({ view: v })} options={VIEWS} />
+        {top && <span className="hint">Best leads first: score 0-100 from website need, reachability, category, map confidence and social pages.</span>}
+      </div>
       <div className="tickers">
-        {[['Places', summary?.rows], ['Need a website', summary?.needs_website?.yes], ['With an email', summary?.has_email], ['With WhatsApp', summary?.has_whatsapp]].map(([label, value]) => (
+        {(top
+          ? [['Hot leads', summary?.score_bands?.hot], ['Warm leads', summary?.score_bands?.warm], ['Places scored', summary?.rows], ['States ranked', board?.ranked_states]]
+          : [['Places', summary?.rows], ['Need a website', summary?.needs_website?.yes], ['With an email', summary?.has_email], ['With WhatsApp', summary?.has_whatsapp]]).map(([label, value]) => (
           <div className="ticker" key={label}><div className="label">{label}</div><div className="stat"><Ticker value={value ?? 0} /></div></div>
         ))}
       </div>
@@ -197,11 +280,51 @@ export default function PlacesPage({ params, entrance }) {
             <button type="button" className="btn btn-sm" aria-pressed={f.email} onClick={() => update({ email: !f.email })}><Mail size={16} strokeWidth={1.75} aria-hidden="true" />Has email</button>
             <button type="button" className="btn btn-sm" aria-pressed={f.wa} onClick={() => update({ wa: !f.wa })}><MessageCircle size={16} strokeWidth={1.75} aria-hidden="true" />Has WhatsApp</button>
           </div>
-          {filtered && <button type="button" className="btn btn-sm" onClick={() => { setQ(''); go('places') }}>Clear filters</button>}
+          {filtered && <button type="button" className="btn btn-sm" onClick={() => { setQ(''); go('places', { view: f.view || undefined }) }}>Clear filters</button>}
         </div>
       </div>
 
-      <div className="places-grid">
+      {top && <Leaderboard board={board} error={boardError} state={f.state} onPick={(state) => update({ state })} />}
+      {top && (
+        <section aria-label="Top leads">
+          <div className="panel-head top-head">
+            <h3>Top leads in {f.state !== undefined ? (f.state || '(empty)') : 'India'}</h3>
+            {f.state !== undefined && <button type="button" className="btn btn-sm" onClick={() => update({ state: undefined })}>All India</button>}
+          </div>
+          {error && <ErrorBanner message={`Could not load places. ${error}`} onRetry={load} />}
+          {!data && !error && <DelayedSkeleton />}
+          {data && items.length === 0 && <div className="panel"><StateBlock icon={SearchX} title="No places match these filters" action={<button className="btn" onClick={() => { setQ(''); go('places', { view: 'top' }) }}>Clear filters</button>} /></div>}
+          {items.length > 0 && (
+            <div className="table-wrap">
+              <table className="data top-leads">
+                <thead><tr><th className="num">{f.state !== undefined ? 'Rank' : 'India rank'}</th><th className="num">Score</th><th>Business</th><th className="hide-sm">Why</th><th>Contact</th></tr></thead>
+                <tbody>
+                  {items.map((x) => {
+                    const [label, cls] = band(x.score ?? 0, board?.hot_score, board?.warm_score)
+                    return (
+                      <tr key={x.id} aria-selected={selected === x.id} tabIndex={0} onClick={() => setSelected(x.id)} onKeyDown={(e) => e.key === 'Enter' && setSelected(x.id)}>
+                        <td className="num">#{num(f.state !== undefined ? x.state_rank : x.india_rank)}</td>
+                        <td className="num"><div>{x.score ?? '—'}</div><span className={`chip ${cls}`}>{label}</span></td>
+                        <td><div>{x.name}</div><div className="hint">{nice(x.category)} · {x.city || '—'}{f.state === undefined ? `, ${x.state}` : ''}</div><div className="hint show-sm-block">{x.score_reasons}</div></td>
+                        <td className="hide-sm reasons">{x.score_reasons || '—'}</td>
+                        <td><ContactChips x={x} /></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {data && data.pages > 1 && (
+            <div className="pager">
+              <span>{num((page - 1) * data.page_size + 1)}–{num(Math.min(page * data.page_size, data.total))} of {num(data.total)}</span>
+              <span className="row"><button className="btn btn-sm" disabled={page <= 1} onClick={() => update({ page: page - 1 }, true)}>Previous</button>
+                <button className="btn btn-sm" disabled={page >= data.pages} onClick={() => update({ page: page + 1 }, true)}>Next</button></span>
+            </div>
+          )}
+        </section>
+      )}
+      {!top && <div className="places-grid">
         <section className="panel places-states" aria-labelledby="states-h">
           <div className="panel-head"><h3 id="states-h">Places per state</h3><span className="hint">{facets ? `${num(states.length)} values` : ''}</span></div>
           {!facets && <DelayedSkeleton rows={8} />}
@@ -212,7 +335,7 @@ export default function PlacesPage({ params, entrance }) {
                   <button type="button" aria-pressed={f.state === s.value} onClick={() => update({ state: f.state === s.value ? undefined : s.value })}>
                     <span className="state-name">{s.value || '(empty)'}</span>
                     <span className="num">{num(s.count)}</span>
-                    <span className="state-bar" aria-hidden="true"><i style={{ transform: `scaleX(${s.count / top})` }} /></span>
+                    <span className="state-bar" aria-hidden="true"><i style={{ transform: `scaleX(${s.count / most})` }} /></span>
                   </button>
                 </li>
               ))}
@@ -253,7 +376,7 @@ export default function PlacesPage({ params, entrance }) {
             </div>
           )}
         </section>
-      </div>
+      </div>}
       <Drawer open={selected !== null} onClose={() => setSelected(null)} labelledBy="drawer-title">
         {selected !== null && <Detail key={selected} id={selected} />}
       </Drawer>

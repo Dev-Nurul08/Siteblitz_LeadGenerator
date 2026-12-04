@@ -53,11 +53,13 @@ async function request(endpoint, options = {}) {
 }
 
 export const api = {
-  // India places (backend/app/api/v1/places.py). Filters: state, city, category, needs_website, has_email, has_whatsapp, q.
+  // India places (backend/app/api/v1/places.py). Filters: state, city, category, needs_website, has_email, has_whatsapp, q;
+  // sort: id | score | state_rank. leaderboard: states ranked by hot leads.
   places: {
     summary: async () => request('/api/v1/places/summary'),
     facets: async (params = {}) => request(`/api/v1/places/facets?${qs(params)}`),
     list: async (params = {}) => request(`/api/v1/places?${qs(params)}`),
+    leaderboard: async () => request('/api/v1/places/leaderboard'),
     get: async (id) => request(`/api/v1/places/${id}`),
     exportUrl: (params = {}) => `/api/v1/places/export?${qs(params)}`,
   },

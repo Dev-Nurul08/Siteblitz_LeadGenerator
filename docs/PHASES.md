@@ -46,6 +46,7 @@ Legend: ✅ done · 🔨 in progress · ⛔ blocked · ⬜ not started · 🔒 w
 2026-11-12: email engine v2 built on the code side (E1-E5) and merged on `phase-01-pipeline-repair`; website
 outreach endpoints (O1) on `v2-redesign`. 0 leads eligible until a verifier key exists, 26 eligible once verified.
 The truthful website is live (deployed by the website session); its outreach routes wait for two Vercel secrets.
+| D3 | India lead ranking: score 0-100 with reasons for all 2.6 M places (SQL, batched), state / India ranks, Tranco web_rank, state leaderboard API + Top leads view, ranked CSV / xlsx files rewritten by the hourly refresh | ✅ | 2026-12-04 Director task | — | `docs/DASHBOARD.md` Lead score; 9 ranking tests + 12 loader tests; screenshots 1440/390 in `E:\SiteBlitz-World-Business-Data\_work\dashboard_screens\2026-12-04\ranking\` |
 
 ## Next 3
 Founders: set the two outreach secrets in Vercel (O2), buy 2 sending domains + Mailforge, fill `.env`, run the

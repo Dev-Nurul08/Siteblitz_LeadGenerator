@@ -187,6 +187,16 @@ textarea.input { height: auto; padding: var(--s3); line-height: 22px; }
 .state-list button[aria-pressed="true"] .state-bar > i { background: var(--accent); }
 .places-cell .chip { margin-left: 4px; }
 .show-sm-inline { display: none; }
+.show-sm-block { display: none; }
+.places-view { gap: var(--s3); margin-bottom: var(--s2); }
+.leaderboard { margin-bottom: var(--s4); padding: var(--s4); }
+.leaderboard .table-wrap { max-height: none; }
+.leaderboard h3 { display: inline-flex; align-items: center; gap: 6px; }
+.top-head { margin: 0 0 var(--s3); }
+.top-leads td.reasons { max-width: 360px; font-size: 13px; line-height: 18px; color: var(--ink-2, var(--ink-3)); }
+.top-leads td.num .chip { margin-top: 4px; }
+.contact-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.contact-chips .chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 
 /* ─── sign-in (backend/app/auth.py) ─────────────────────────── */
 .signin { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: var(--s5) var(--s4); }
@@ -420,6 +430,7 @@ td.num, th.num { text-align: right; font-family: var(--mono); }
   .places-grid { grid-template-columns: 1fr; }
   .places-states { position: static; max-height: none; }
   .show-sm-inline { display: inline; }
+  .show-sm-block { display: block; margin-top: 2px; }
   .bottombar {
     display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0 0; z-index: 25;
     height: calc(64px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);

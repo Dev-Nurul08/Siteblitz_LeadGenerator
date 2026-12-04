@@ -89,6 +89,55 @@ Two SQLite files:
   restart can take 3-4 s (cold disk cache). Indexes carry every filter column, the name has an FTS5 trigram index and
   the unfiltered counts are cached by the loader (`facets_unfiltered`).
 
+### Lead score (India places)
+Every place gets a **score 0-100** and short reasons (`score`, `score_reasons`), its rank in its state
+(`state_rank`, 1 = best) and in India (`india_rank`). Code: `backend/app/places_ranking.py` (SQL, batched; no Python
+loop over rows). Order: score DESC, then map confidence DESC, then id. Ranks live in the narrow table `place_rank`
+(rebuilt in one statement and swapped), so the hourly refresh does not rewrite the 2.9 GB places table.
+
+| Part | Signal | Points |
+|---|---|---|
+| A. Website need (max 45) | `no_website` (no site listed) | 45 |
+| | `domain_not_resolving` (listed site's domain is dead) | 45 |
+| | `parked_page` | 43 |
+| | `site_redirects_to_social` / `social_only` | 40 |
+| | `site_redirects_to_listing` / `listing_only` (directory page only) | 38 |
+| | site does not load (`site_status = dead`, no DNS failure) | 35 |
+| | site listed, not visited yet (`needs_website = unknown`) | 12 |
+| | chain site not visited (`domain_cap`, > 20 places on one domain) | 5 |
+| | live own site: no https +10, no viewport (not phone-ready) +10, copyright year <= 2022 +8 | 0-28 |
+| | own domain in the Tranco top-1M list (popular, established site) | -15 |
+| B. Reachability (max 25) | mobile (every row of the export) | 8 |
+| | WhatsApp (`has_whatsapp`: listing or own site) | 7 |
+| | email (`has_email`: listing or own site) | 6 |
+| | extra phone (other mobiles, landlines, or a number on the site the listing lacks) | 4 |
+| C. Category value (max 15) | the opportunity scorer's tier words (`backend/app/engines/opportunity/scorer.py`, PREMIUM / MID sets, 20 / 15 / 10 there), matched anywhere in the Overture category (`dental_clinic` -> premium) | premium 15, mid 11, other 7 |
+| D. Map confidence (max 8) | round(Overture confidence 0..1 x 8) | 0-8 |
+| E. Online presence (max 7) | distinct social kinds (facebook, instagram, linkedin, youtube, twitter) in the listing or on the site | 1 kind 4, 2+ kinds 7 |
+
+The total is clamped to 0..100. **Bands: hot >= 75, warm 60-74, cool < 60.** Hot means, for example: no website (45) +
+mobile (8) + WhatsApp or email (6-7) + a mid or premium category (11-15) + good map confidence; a business with a
+working modern site cannot reach 75. Change a weight in `places_ranking.py`, bump `SCORE_VERSION`, and the next loader
+run rescores every row.
+
+- **web_rank**: the place's registered domain (`site_domain`) in the Tranco top-1M list (tranco-list.eu, free,
+  research-grade ranking of the most popular domains). File: `E:\SiteBlitz-World-Business-Data\_work\tranco\top-1m.csv.zip`
+  (list id 94LV2, downloaded 2026-12-04). Loaded again when the file changes (`--tranco` for another file).
+- **State leaderboard** (`GET /api/v1/places/leaderboard`, page "Top leads"): states ranked by hot leads, then average
+  score; with places, warm leads, average and top score, % needing a website, % with WhatsApp, % with email. Values in
+  the state field with fewer than 1,000 places (typos: a city in the state field) and "(state not given)" are listed by
+  the API with `rank: null`, not ranked, and get no files.
+- **Files** (rewritten after every rank rebuild, also by the hourly refresh), `E:\SiteBlitz-World-Business-Data\india\ranked\`:
+  `state_leaderboard.csv`, `top_500_<State>.csv` per ranked state (state_rank, india_rank, score, band, reasons, name,
+  category, city, mobile, WhatsApp, email + its source, other phones, website, needs_website, site status, web_rank,
+  facebook, instagram, address, overture_id) and `India_top_leads_by_state.xlsx` (Leaderboard sheet + one sheet per
+  state with the same 500 rows). A file open in Excel is kept and written on the next run (log line).
+- **When scores change**: a visit batch rescores its rows in the same transaction; all rows after a base load, a new
+  Tranco file, a `SCORE_VERSION` change or `--rescore`. Ranks, leaderboard and files are rebuilt when anything changed.
+- API: `GET /api/v1/places?sort=score` (best first; with `state=` it is that state's order = `state_rank`),
+  `sort=state_rank` (every state's #1, then every #2, ...), default `sort=id`. Every filter still applies. Each row
+  carries `score`, `score_reasons`, `web_rank`, `state_rank`, `india_rank`.
+
 ### Workflow database
 - **The old database did not come over to this PC.** The transfer kit (`ShivamTransfer-2026-12-03`, inventory line 90)
   left out the 137 MB of git-ignored local data: `siteblitz_leads.db` (38 MB) and the `city_test*.db` files. Which of
