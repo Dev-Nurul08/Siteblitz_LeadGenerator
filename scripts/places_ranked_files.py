@@ -45,19 +45,22 @@ def band(score: int) -> str:
     return "hot" if score >= ranking.HOT_SCORE else "warm" if score >= ranking.WARM_SCORE else "cool"
 
 
-def top_rows(db: sqlite3.Connection, state: str, limit: int = TOP_N) -> list[list]:
-    """The state's best places, read from ix_places_rank_state (no scan of the state)."""
+def top_rows(db: sqlite3.Connection, state: str, limit: int = TOP_N, variants: list[str] | None = None) -> list[list]:
+    """The state's best places, read from ix_places_rank_state (no scan of the state). `variants`: the state field
+    values ranked as this state ("Jammu and Kashmir (State)", ...); one placeholder each, values bound."""
+    variants = variants or [state]
+    match = "state = ?" if len(variants) == 1 else f"state IN ({', '.join('?' * len(variants))})"
     cursor = db.execute(
         f"""SELECT r.state_rank, r.india_rank, p.score, p.score_reasons, p.name, p.category, p.city, p.state, p.pincode,
                    p.mobile, COALESCE(NULLIF(p.found_whatsapp, ''), p.whatsapp), p.found_emails, p.emails,
                    p.other_mobiles, p.landlines, p.found_extra_phones, p.website, p.needs_website,
                    p.needs_website_reason, p.site_status, p.web_rank, COALESCE(NULLIF(p.found_facebook, ''), p.facebook),
                    COALESCE(NULLIF(p.found_instagram, ''), p.instagram), p.address, p.overture_id
-            FROM (SELECT id FROM places INDEXED BY ix_places_rank_state WHERE state = ?
+            FROM (SELECT id FROM places INDEXED BY ix_places_rank_state WHERE {match}
                   ORDER BY {ranking.RANK_ORDER} LIMIT ?) AS t
             JOIN places p ON p.id = t.id LEFT JOIN place_rank r ON r.id = t.id
             ORDER BY p.score DESC, p.confidence DESC, p.id""",
-        (state, limit))
+        (*variants, limit))
     out = []
     for (state_rank, india_rank, score, reasons, name, category, city, st, pincode, mobile, whatsapp, found_emails,
          emails, other_mobiles, landlines, extra, website, needs, reason, status, web_rank, facebook, instagram,
@@ -109,7 +112,7 @@ def write_ranked_files(db: sqlite3.Connection, out_dir: Path, leaderboard: list[
         sheet.append(row)
     used = {"leaderboard"}
     for row in ranked:
-        rows = top_rows(db, row["state"], top_n)
+        rows = top_rows(db, row["state"], top_n, row.get("variants"))
         written += _write_csv(out_dir / f"top_{top_n}_{file_label(row['state'])}.csv", TOP_COLUMNS, rows, log)
         sheet = book.create_sheet(sheet_label(row["state"], used))
         sheet.append(TOP_COLUMNS)

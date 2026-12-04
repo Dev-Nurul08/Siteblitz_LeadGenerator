@@ -126,9 +126,21 @@ run rescores every row.
   research-grade ranking of the most popular domains). File: `E:\SiteBlitz-World-Business-Data\_work\tranco\top-1m.csv.zip`
   (list id 94LV2, downloaded 2026-12-04). Loaded again when the file changes (`--tranco` for another file).
 - **State leaderboard** (`GET /api/v1/places/leaderboard`, page "Top leads"): states ranked by hot leads, then average
-  score; with places, warm leads, average and top score, % needing a website, % with WhatsApp, % with email. Values in
-  the state field with fewer than 1,000 places (typos: a city in the state field) and "(state not given)" are listed by
-  the API with `rank: null`, not ranked, and get no files.
+  score; with places, warm leads, average and top score, % needing a website, % with WhatsApp, % with email.
+- **One name per state** (`canonical_state` in `places_ranking.py`, applied in the rank step only; the places table
+  keeps the value as written). The map data spells some states several ways; they are ranked, counted and filed as the
+  official name: case, spaces, `&`, accents, a `/India` or `, India` tail, a `(State)` tail and a `> City` part are
+  ignored ("Jammu and Kashmir (State)", "Jammu & Kashmir", "Karnataka/India", "Maharashtra > Pune"); `STATE_ALIASES`
+  maps the rest: Jammu Kashmir -> Jammu and Kashmir, Orissa -> Odisha, Pondicherry / Union Territory of Puducherry ->
+  Puducherry, Uttaranchal -> Uttarakhand, National Capital Territory of Delhi / NCT of Delhi / Delhi Division -> Delhi,
+  Andaman Nicobar Islands / Andaman Islands -> Andaman and Nicobar Islands, Dadra and Nagar Haveli / Daman and Diu /
+  Diu -> Dadra and Nagar Haveli and Daman and Diu (one UT since 2020), AP -> Andhra Pradesh, and single-row typos
+  (Aandra / Andra Pradesh, Chattisgarh, Himachal, Karnatak, Karnatka, KeralaI, Maharashta, Mdahya Pradesh, Rajastan,
+  Utter Pradesh). A value that ends with a state name ("New Delhi", "South Goa", "Mumbai Maharashtra") is that state.
+  Ladakh stays its own UT. **Ranked = the 28 states + 8 union territories** (`INDIA_STATES`), whatever their size;
+  every other value (a city such as "Sikar", "India", "Delhi NCR", "(state not given)") is listed by the API with
+  `rank: null` and gets no file. The Top leads list for a state (`sort=score&state=Jammu and Kashmir`) includes every
+  spelling of it. Change the map, bump `RANK_VERSION`, and the next loader run re-ranks.
 - **Files** (rewritten after every rank rebuild, also by the hourly refresh), `E:\SiteBlitz-World-Business-Data\india\ranked\`:
   `state_leaderboard.csv`, `top_500_<State>.csv` per ranked state (state_rank, india_rank, score, band, reasons, name,
   category, city, mobile, WhatsApp, email + its source, other phones, website, needs_website, site status, web_rank,

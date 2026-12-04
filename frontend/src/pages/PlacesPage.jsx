@@ -69,7 +69,7 @@ function Leaderboard({ board, error, state, onPick }) {
               <tr key={s.state} aria-selected={state === s.state} tabIndex={0} onClick={() => onPick(state === s.state ? undefined : s.state)}
                 onKeyDown={(e) => e.key === 'Enter' && onPick(state === s.state ? undefined : s.state)}>
                 <td className="num">{s.rank}</td>
-                <td>{s.state}</td>
+                <td title={s.variants && s.variants.length > 1 ? `Also written as: ${s.variants.filter((v) => v !== s.state).join(', ')}` : undefined}>{s.state}</td>
                 <td className="num">{num(s.hot_leads)}</td>
                 <td className="num hide-sm">{num(s.places)}</td>
                 <td className="num">{s.avg_score.toFixed(1)}</td>
@@ -82,7 +82,7 @@ function Leaderboard({ board, error, state, onPick }) {
         </table>
       </div>
       {ranked.length > LEADERBOARD_ROWS && <button type="button" className="btn btn-sm" style={{ marginTop: 8 }} onClick={() => setAll(!all)}>{all ? `Show top ${LEADERBOARD_ROWS}` : `Show all ${ranked.length} states`}</button>}
-      <p className="hint" style={{ margin: '8px 0 0' }}>Pick a state for its top leads. States with fewer than 1,000 places (typos in the map data) and “(state not given)” are not ranked.</p>
+      <p className="hint" style={{ margin: '8px 0 0' }}>Pick a state for its top leads. The 28 states and 8 union territories are ranked; spellings of one state in the map data (“Jammu and Kashmir (State)”, “Orissa”) count as that state.</p>
     </section>
   )
 }

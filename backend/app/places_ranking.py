@@ -16,7 +16,9 @@ They live in place_rank (id, state_rank, india_rank), rebuilt in one statement: 
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
+import unicodedata
 from typing import Iterable, Optional
 
 from backend.app.engines.opportunity.scorer import MID_TIER_CATEGORIES, PREMIUM_TIER_CATEGORIES
@@ -59,8 +61,52 @@ SOCIAL_TWO_PLUS = 7
 # Warm = 70-79 (mostly: no website + one more contact channel). Changing a band needs no rescore.
 HOT_SCORE = 80
 WARM_SCORE = 70
-LEADERBOARD_MIN_PLACES = 1000   # "states" with fewer rows are typos (a city in the state field): listed, not ranked
+LEADERBOARD_MIN_PLACES = 1000   # the API lists unranked state values with at least this many places
 NOT_A_STATE = "(state not given)"
+RANK_VERSION = "2"   # 2: ranks per canonical state (STATE_ALIASES). Change it with the map: the loader re-ranks once.
+
+# The 28 states and 8 union territories (Dadra and Nagar Haveli and Daman and Diu merged in 2020). Only these are
+# ranked; every other value in the state field (a city, "India", an address) is listed but not ranked.
+INDIA_STATES = (
+    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana",
+    "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya",
+    "Mizoram", "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura",
+    "Uttar Pradesh", "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
+    "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
+)
+# Spellings seen in the map data (2026-12-04 leaderboard) that are not the official name once case, spaces, "&",
+# accents, a "/India" or ", India" tail, a "(State)" tail and a "> City" part are dropped. Key: letters only.
+STATE_ALIASES = {
+    "jammukashmir": "Jammu and Kashmir",
+    "orissa": "Odisha",
+    "pondicherry": "Puducherry",
+    "unionterritoryofpuducherry": "Puducherry",
+    "uttaranchal": "Uttarakhand",
+    "nationalcapitalterritoryofdelhi": "Delhi",
+    "nctofdelhi": "Delhi",
+    "delhidivision": "Delhi",
+    "andamannicobarislands": "Andaman and Nicobar Islands",
+    "andamanislands": "Andaman and Nicobar Islands",
+    "anadmanandnicobarislands": "Andaman and Nicobar Islands",
+    "dadraandnagarhaveli": "Dadra and Nagar Haveli and Daman and Diu",
+    "damananddiu": "Dadra and Nagar Haveli and Daman and Diu",
+    "diu": "Dadra and Nagar Haveli and Daman and Diu",
+    "ap": "Andhra Pradesh",
+    "aandrapradesh": "Andhra Pradesh",
+    "andrapradesh": "Andhra Pradesh",
+    "chattisgarh": "Chhattisgarh",
+    "himachal": "Himachal Pradesh",
+    "karnatak": "Karnataka",
+    "karnatka": "Karnataka",
+    "keralai": "Kerala",
+    "maharashta": "Maharashtra",
+    "mdahyapradesh": "Madhya Pradesh",
+    "rajastan": "Rajasthan",
+    "utterpradesh": "Uttar Pradesh",
+}
+# "New Delhi", "North Delhi", "South Goa", "Mumbai Maharashtra", "Gurugram Haryana": a place name before the state
+# name; the value ends with the state's letters. Not used for "Delhi NCR" (it ends with NCR) or for a bare city.
+_STATE_KEYS = {re.sub(r"[^a-z]", "", s.lower().replace("&", "and")): s for s in INDIA_STATES}
 SOCIAL_KINDS = ("facebook", "instagram", "linkedin", "youtube", "twitter")
 RANK_ORDER = "score DESC, confidence DESC, id"
 
@@ -74,8 +120,48 @@ SIDE_TABLES = """
 CREATE TABLE IF NOT EXISTS place_category_value (category TEXT PRIMARY KEY, tier TEXT NOT NULL, points INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS place_rank (id INTEGER PRIMARY KEY, state_rank INTEGER NOT NULL, india_rank INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS web_rank_list (domain TEXT PRIMARY KEY, rank INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS place_state_canonical (state TEXT PRIMARY KEY, canonical TEXT);
 """
 NEW_COLUMNS = {"score": "INTEGER", "score_reasons": "TEXT", "web_rank": "INTEGER"}
+
+
+def canonical_state(raw: Optional[str]) -> Optional[str]:
+    """The official state / union territory name for a value of the state field, or None (not a state)."""
+    if not raw:
+        return None
+    text = unicodedata.normalize("NFKD", raw).encode("ascii", "ignore").decode().lower().replace("&", " and ")
+    text = text.split(">")[0]                                     # "Maharashtra > Pune"
+    text = re.sub(r"[\s,/]*india\s*$", "", text.strip())          # "Karnataka/India", "Tamil Nadu, India"
+    text = re.sub(r"\(\s*state\s*\)\s*$", "", text.strip())        # "Jammu and Kashmir (State)"
+    key = re.sub(r"[^a-z]", "", text)
+    if not key:
+        return None
+    if key in _STATE_KEYS:
+        return _STATE_KEYS[key]
+    if key in STATE_ALIASES:
+        return STATE_ALIASES[key]
+    for state_key, name in _STATE_KEYS.items():
+        if len(key) > len(state_key) and key.endswith(state_key):
+            return name
+    return None
+
+
+def build_state_map(db: sqlite3.Connection) -> int:
+    """place_state_canonical: every distinct state value -> its official name (NULL = not a state). Read from the
+    state index; the 2.9 GB places table is never rewritten for this."""
+    values = [r[0] for r in db.execute("SELECT DISTINCT state FROM places")]
+    db.execute("DELETE FROM place_state_canonical")
+    db.executemany("INSERT INTO place_state_canonical(state, canonical) VALUES (?, ?)",
+                   [(v, canonical_state(v)) for v in values if v is not None])
+    db.commit()
+    return len(values)
+
+
+def state_variants(db: sqlite3.Connection, state: str) -> list[str]:
+    """The state field values ranked together as `state` (itself first when present)."""
+    variants = [r[0] for r in db.execute(
+        "SELECT state FROM place_state_canonical WHERE canonical = ? ORDER BY state != ?, state", (state, state))]
+    return variants or [state]
 
 
 def category_tier(category: Optional[str]) -> str:
@@ -235,15 +321,18 @@ def rescore_all(db: sqlite3.Connection, chunk: int = 100_000, log=print) -> int:
 
 
 def rebuild_ranks(db: sqlite3.Connection) -> int:
-    """state_rank and india_rank for every place, swapped in one transaction (readers see the old or the new table)."""
+    """state_rank (within the canonical state: "Jammu and Kashmir (State)" ranks with "Jammu and Kashmir") and
+    india_rank for every place, swapped in one transaction (readers see the old or the new table)."""
+    build_state_map(db)
     db.execute("DROP TABLE IF EXISTS place_rank_new")
     db.execute("CREATE TABLE place_rank_new (id INTEGER PRIMARY KEY, state_rank INTEGER NOT NULL, "
                "india_rank INTEGER NOT NULL)")
     db.execute(f"""
         INSERT INTO place_rank_new (id, state_rank, india_rank)
-        SELECT id, ROW_NUMBER() OVER (PARTITION BY state ORDER BY {RANK_ORDER}),
-                   ROW_NUMBER() OVER (ORDER BY {RANK_ORDER})
-        FROM places""")
+        SELECT p.id, ROW_NUMBER() OVER (PARTITION BY COALESCE(c.canonical, p.state)
+                                        ORDER BY p.score DESC, p.confidence DESC, p.id),
+                     ROW_NUMBER() OVER (ORDER BY p.score DESC, p.confidence DESC, p.id)
+        FROM places p LEFT JOIN place_state_canonical c ON c.state = p.state""")
     db.commit()
     # One explicit transaction: Python runs DDL outside its implicit ones, and a reader between the DROP and the
     # RENAME would find no place_rank table at all.
@@ -257,21 +346,41 @@ def rebuild_ranks(db: sqlite3.Connection) -> int:
 
 
 def build_leaderboard(db: sqlite3.Connection) -> list[dict]:
-    """States ranked by hot leads (then average score). Two GROUP BYs over covering indexes."""
+    """States ranked by hot leads (then average score). Two GROUP BYs over covering indexes per raw state value, then
+    the values of one canonical state are added up here (a few hundred rows). Only the 36 states / UTs are ranked."""
+    canonical = dict(db.execute("SELECT state, canonical FROM place_state_canonical"))
     scores = {r[0]: r[1:] for r in db.execute(
         "SELECT state, COUNT(*), SUM(score >= ?), SUM(score >= ? AND score < ?), AVG(score), MAX(score) "
         "FROM places GROUP BY state", (HOT_SCORE, WARM_SCORE, HOT_SCORE))}
     flags = {r[0]: r[1:] for r in db.execute(
         "SELECT state, SUM(needs_website = 'yes'), SUM(has_whatsapp), SUM(has_email) FROM places GROUP BY state")}
+    merged: dict = {}
+    for raw, (places, hot, warm, avg, top) in scores.items():
+        name = canonical.get(raw) or raw
+        needs, whatsapp, email = flags.get(raw, (0, 0, 0))
+        m = merged.setdefault(name, {"state": name, "variants": [], "places": 0, "hot_leads": 0, "warm_leads": 0,
+                                     "score_sum": 0.0, "top_score": 0, "needs_website": 0, "with_whatsapp": 0,
+                                     "with_email": 0, "official": bool(canonical.get(raw))})
+        m["variants"].append(raw)
+        m["places"] += places
+        m["hot_leads"] += hot or 0
+        m["warm_leads"] += warm or 0
+        m["score_sum"] += (avg or 0) * places
+        m["top_score"] = max(m["top_score"], top or 0)
+        m["needs_website"] += needs or 0
+        m["with_whatsapp"] += whatsapp or 0
+        m["with_email"] += email or 0
     rows = []
-    for state, (places, hot, warm, avg, top) in scores.items():
-        needs, whatsapp, email = flags.get(state, (0, 0, 0))
-        pct = lambda n: round(100.0 * (n or 0) / places, 1) if places else 0.0  # noqa: E731
-        rows.append({"state": state, "places": places, "hot_leads": hot or 0, "warm_leads": warm or 0,
-                     "avg_score": round(avg or 0, 1), "top_score": top or 0,
-                     "needs_website": needs or 0, "pct_needs_website": pct(needs),
-                     "with_whatsapp": whatsapp or 0, "pct_whatsapp": pct(whatsapp),
-                     "with_email": email or 0, "pct_email": pct(email)})
+    for m in merged.values():
+        places = m["places"]
+        pct = lambda n: round(100.0 * n / places, 1) if places else 0.0  # noqa: E731
+        m["variants"].sort(key=lambda v: (v != m["state"], -(scores[v][0] if v in scores else 0), v or ""))
+        rows.append({"state": m["state"], "places": places, "hot_leads": m["hot_leads"], "warm_leads": m["warm_leads"],
+                     "avg_score": round(m.pop("score_sum") / places, 1) if places else 0.0, "top_score": m["top_score"],
+                     "needs_website": m["needs_website"], "pct_needs_website": pct(m["needs_website"]),
+                     "with_whatsapp": m["with_whatsapp"], "pct_whatsapp": pct(m["with_whatsapp"]),
+                     "with_email": m["with_email"], "pct_email": pct(m["with_email"]),
+                     "official": m["official"], "variants": m["variants"]})
     ranked = sorted((r for r in rows if ranked_state(r)), key=lambda r: (-r["hot_leads"], -r["avg_score"], r["state"]))
     for position, row in enumerate(ranked, 1):
         row["rank"] = position
@@ -282,7 +391,7 @@ def build_leaderboard(db: sqlite3.Connection) -> list[dict]:
 
 
 def ranked_state(row: dict) -> bool:
-    return bool(row["state"]) and row["state"] != NOT_A_STATE and row["places"] >= LEADERBOARD_MIN_PLACES
+    return bool(row.get("official"))
 
 
 def score_bands(leaderboard: list[dict]) -> dict:

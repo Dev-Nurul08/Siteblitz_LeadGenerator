@@ -119,12 +119,39 @@ def test_ranks_and_leaderboard(db, monkeypatch):
     assert gujarat["avg_score"] == round((96 + 54 + 23 + 62 + 35) / 5, 1) and gujarat["top_score"] == 96
 
 
-def test_small_and_missing_states_are_listed_but_not_ranked(db):
-    db.execute("UPDATE places SET state = ? WHERE overture_id = 'chain'", (ranking.NOT_A_STATE,))
+def test_canonical_state_merges_spellings():
+    c = ranking.canonical_state
+    for raw in ("Jammu and Kashmir", "Jammu and Kashmir (State)", "Jammu Kashmir", "Jammu & Kashmir"):
+        assert c(raw) == "Jammu and Kashmir"
+    assert c("Orissa") == "Odisha" and c("Pondicherry") == c("Union Territory of Puducherry") == "Puducherry"
+    assert c("National Capital Territory of Delhi") == c("New Delhi") == c("Delhi/India") == "Delhi"
+    assert c("Daman & Diu") == c("Dadra And Nagar Haveli") == "Dadra and Nagar Haveli and Daman and Diu"
+    assert c("Andaman Nicobar Islands") == c("Andaman & Nicobar Islands") == "Andaman and Nicobar Islands"
+    assert c("Uttaranchal") == "Uttarakhand" and c("Ladakh") == "Ladakh"
+    assert c("Tamil Nadu, India") == c("TAMILNADU") == c("Uttar Pradesh".replace("Uttar", "Tamil").replace("Pradesh", "Nadu")) == "Tamil Nadu"
+    assert c("Maharashtra > Pune") == c("Mumbai  Maharashtra") == "Maharashtra" and c("Rajastán") == "Rajasthan"
+    for raw in ("Delhi NCR", "Sikar", "India", "Indiana", ranking.NOT_A_STATE, "", None):
+        assert c(raw) is None   # not a state: listed, never ranked
+
+
+def test_state_variants_rank_and_count_as_one_state(db):
+    db.execute("UPDATE places SET state = 'Jammu and Kashmir (State)' WHERE overture_id IN ('weak', 'popular')")
+    db.execute("UPDATE places SET state = 'Jammu and Kashmir' WHERE overture_id IN ('hot', 'down')")
+    db.execute("UPDATE places SET state = 'Sikar' WHERE overture_id = 'pending'")   # a city in the state field
     ranking.build_category_values(db)
     ranking.rescore_all(db)
-    board = ranking.build_leaderboard(db)   # default minimum 1,000 places: nothing here qualifies
-    assert all(b["rank"] is None for b in board)
+    ranking.rebuild_ranks(db)
+    ranks = {oid: r for oid, r in db.execute(
+        "SELECT p.overture_id, r.state_rank FROM places p JOIN place_rank r ON r.id = p.id")}
+    assert [ranks[k] for k in ("hot", "down", "weak", "popular")] == [1, 2, 3, 4]   # one ranking across both names
+    board = {b["state"]: b for b in ranking.build_leaderboard(db)}
+    kashmir = board["Jammu and Kashmir"]
+    assert kashmir["places"] == 4 and kashmir["rank"] == 1 and kashmir["hot_leads"] == 1
+    assert kashmir["variants"] == ["Jammu and Kashmir", "Jammu and Kashmir (State)"]
+    assert "Jammu and Kashmir (State)" not in board
+    assert board["Sikar"]["rank"] is None and board["Bihar"]["rank"] == 2
+    assert ranking.state_variants(db, "Jammu and Kashmir") == ["Jammu and Kashmir", "Jammu and Kashmir (State)"]
+    assert ranking.state_variants(db, "Gujarat") == ["Gujarat"]   # no variants: itself
 
 
 # --- loader + files + API ----------------------------------------------------------------------------------------

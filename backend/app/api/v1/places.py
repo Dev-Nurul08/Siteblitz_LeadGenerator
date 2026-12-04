@@ -74,12 +74,17 @@ class PlaceFilters:
     has_email: Optional[bool]
     has_whatsapp: Optional[bool]
     q: Optional[str]
+    state_in: Optional[list] = None   # the Top leads view: every state field value ranked as `state`
 
     def where(self, skip: tuple = ()) -> tuple[str, list]:
         clauses, params = [], []
         if self.state is not None and "state" not in skip:
-            clauses.append("state = ?")
-            params.append(self.state)
+            if self.state_in and len(self.state_in) > 1:
+                clauses.append(f"state IN ({', '.join('?' * len(self.state_in))})")   # placeholders only
+                params.extend(self.state_in)
+            else:
+                clauses.append("state = ?")
+                params.append(self.state)
         if self.city and "city" not in skip:
             clauses.append("city = ? COLLATE NOCASE")
             params.append(self.city)
@@ -182,8 +187,10 @@ async def list_places(
     sort: Literal["id", "score", "state_rank"] = Query("id"),
 ):
     def run():
-        where, params = f.where()
         with closing(_connect()) as db:
+            if sort != "id" and f.state is not None:
+                f.state_in = ranking.state_variants(db, f.state)   # "Jammu and Kashmir" + "... (State)" + ...
+            where, params = f.where()
             total = db.execute(f"SELECT COUNT(*) FROM places {where}", params).fetchone()[0]
             ids = [r[0] for r in db.execute(_page_sql(f, sort, where), [*params, page_size, (page - 1) * page_size])]
             rows = db.execute(
