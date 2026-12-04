@@ -498,7 +498,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         from scripts.load_india_places import default_db
 
         path = Path(os.environ.get("PLACES_DB") or default_db())
-    db = sqlite3.connect(path, timeout=120, check_same_thread=False)
+    # 600 s: the hourly refresh holds the write lock for minutes while it re-ranks 2.6 M rows; a save waits for it.
+    db = sqlite3.connect(path, timeout=600, check_same_thread=False)
     db.row_factory = sqlite3.Row
     hot.ensure_schema(db)
     if not args.export_only:
