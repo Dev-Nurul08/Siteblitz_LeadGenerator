@@ -11,7 +11,16 @@
 - Rules and weights: `docs/DASHBOARD.md` "Hot leads". Tests: `backend/tests/test_scripts/test_places_hot.py` (8);
   with ranking + loader tests 30 passed. Shots: `E:\SiteBlitz-World-Business-Data\_work\dashboard_screens\2026-12-04\hot\`.
 
+## Numbers (2026-12-04 14:20, list v2; v3 rebuild started 14:25)
+- Tier 1 134,220, tier 2 209,600. Photos checked 4,102 leads; finished (mobile + >= 1 photo) 3,885 = COUNT.txt
+  (tier 1 2,487, tier 2 1,398). Facebook picture found for 3,937, none for 138, no numeric page id 22.
+  Archive snapshots used for 127 of the top 200 tier 1; 107 tier 1 leads have 2+ photos (logo + site / archive images).
+- Tier 1 is thin in states the crawler has not reached yet (Punjab, UP, Tamil Nadu, West Bengal): it grows as
+  visits.jsonl grows (495k of 813k sites on 2026-12-04).
+
 ## Known gaps
+- The archive name check is a word match: a common distinctive word ("Prime Eye Care") can pass on another
+  business's page. Read the snapshot link in lead.json before using its text.
 - No ratings / reviews / hours / opening date in Overture: not scored, shown as "not in the data".
 - graph.facebook.com robots.txt says `Disallow: /` (API host); one call per lead. Turn off with `--sources site,archive`.
 - The hourly refresh holds the write lock for minutes; the fetcher retries (`while_locked`). It adds 6-9 min to a
