@@ -19,7 +19,8 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-HOT_VERSION = "1"   # change it with any rule or weight below: the loader then rebuilds the list once
+HOT_VERSION = "2"   # change it with any rule or weight below: the loader then rebuilds the list once
+                    # 2: franchise brand names (OYO 7837 ..., FabHotel ..., EuroKids ...) dropped
 
 # Tier 1 signals: the business already tried to get online (a domain, a builder page, a social or directory page
 # typed in as "website"). Points = how close it is to buying a website.
@@ -68,6 +69,23 @@ EXCLUDED_NAME_LIKE = ("%govt%", "%government%", "%municipal%", "%panchayat%", "%
                       "%zilla parishad%", "%anganwadi%", "%primary health cent%", "%police%", "%post office%",
                       "% atm", "%atm %", "atm", "%nagar nigam%", "%corporation office%", "%collectorate%",
                       "%tehsil%", "%railway%", "%sarkari%")
+# Franchise and chain brands whose branch names differ ("OYO 7837 Cherry City", "FabHotel Regal Inn",
+# "EuroKids V V Puram"), so the same-name count misses them (seen in the first build's top 2,000). Name prefixes.
+CHAIN_BRANDS = ("oyo", "fabhotel", "fab hotel", "treebo", "zostel", "eurokids", "kidzee", "apollo", "delhi public school",
+                "dps", "ryan international", "podar", "vibgyor", "orchids the international", "narayana",
+                "sri chaitanya", "aakash", "allen career", "fiitjee", "byju", "niit", "aptech", "jetking", "frankfinn",
+                "arena animation", "maac", "lenskart", "titan", "tanishq", "kalyan jewellers", "malabar gold",
+                "joyalukkas", "bata", "dr lal", "dr. lal", "thyrocare", "metropolis", "medplus", "naturals",
+                "lakme", "vlcc", "green trends", "anytime fitness", "gold's gym", "golds gym", "cult", "snap fitness",
+                "haldiram", "domino", "pizza hut", "kfc", "mcdonald", "subway", "burger king", "cafe coffee day",
+                "starbucks", "baskin", "barbeque nation", "wow! momo", "mi store", "mi home", "samsung", "croma",
+                "reliance", "jio", "airtel", "vodafone", "vi store", "dmart", "d mart", "big bazaar", "spencer",
+                "more supermarket", "zudio", "pantaloons", "westside", "max fashion", "decathlon", "raymond",
+                "hero ", "honda", "maruti", "hyundai", "tata ", "mahindra", "bajaj", "tvs ", "royal enfield",
+                "yamaha", "suzuki", "kia ", "toyota", "muthoot", "manappuram", "lic ", "hdfc", "icici", "sbi ",
+                "axis", "kotak", "bajaj", "post office", "indian oil", "bharat petroleum", "hp petrol")
+CHAIN_BRAND_LIKE = tuple(sorted({f"{b}%" if b.endswith(" ") else f"{b} %" for b in CHAIN_BRANDS}
+                                | {b for b in CHAIN_BRANDS if not b.endswith(" ")}))
 
 # Activity / trust (max 20): round(Overture confidence x 20). Below MIN_CONFIDENCE the map is not sure the place
 # exists as listed (often closed or duplicate): dropped.
@@ -190,7 +208,7 @@ def signal_sql() -> str:
 def list_sql() -> str:
     signal_points = " ".join(f"WHEN {_q(k)} THEN {p}" for k, (p, _) in SIGNALS.items())
     signal_labels = " ".join(f"WHEN {_q(k)} THEN {_q(label)}" for k, (_, label) in SIGNALS.items())
-    names = " OR ".join(f"lower(p.name) LIKE {_q(n)}" for n in EXCLUDED_NAME_LIKE)
+    names = " OR ".join(f"lower(trim(p.name)) LIKE {_q(n)}" for n in (*EXCLUDED_NAME_LIKE, *CHAIN_BRAND_LIKE))
     extra_phone = f"({_filled('other_mobiles')} OR {_filled('landlines')} OR {_filled('found_extra_phones')})"
     tier1 = ", ".join(_q(s) for s in TIER1_SIGNALS)
     return f"""

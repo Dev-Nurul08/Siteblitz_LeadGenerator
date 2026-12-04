@@ -187,7 +187,10 @@ domain on 3+ places); categories with government, place of worship, religious, A
 fuel, utility, historic site, landmark, police, post office, public service, library, community service, NGO,
 cemetery, stations, airport, embassy, military, court, political, charity, telecom, monument, or no category; names
 with govt / government / municipal / panchayat / Kendriya Vidyalaya / Navodaya / Zilla Parishad / Anganwadi / primary
-health centre / police / post office / ATM / nagar nigam / collectorate / tehsil / railway / sarkari.
+health centre / police / post office / ATM / nagar nigam / collectorate / tehsil / railway / sarkari. Franchise
+branches whose names differ (`CHAIN_BRANDS` in `places_hot.py`, name prefixes: OYO, FabHotel, Treebo, EuroKids, Kidzee,
+Apollo, Delhi Public School, Lenskart, Dr Lal, Naturals, Lakme, Domino's, car/bike brands, banks, ...; added in
+`HOT_VERSION` 2 after the first build's top 2,000 showed them).
 
 **Not in the data**: ratings, review counts, opening hours and opening date (Overture has none), so "many good
 reviews" and "recently opened" are not scored; a Google Places API key would add them. "Coming soon" pages are seen

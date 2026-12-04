@@ -46,6 +46,8 @@ ROWS = [
     row("lowconf", needs_website_reason="parked_page", site_status="parked", website_checked="http://q.in",
         site_domain="q.in", confidence=0.3),
     row("nomobile", mobile=""),
+    dead("oyo", "oyo-cherry.in", name="OYO 7837 Cherry City Cottage", category="hotel"),   # franchise branch
+    dead("dps", "dps-x.in", name="Delhi Public School -Jangareddygudem", category="school"),
     *[row(f"chain{i}", name="Apollo Pharmacy", category="pharmacy") for i in range(hot.CHAIN_NAME_MIN)],
     *[row(f"fb{i}", facebook="https://www.facebook.com/42424242") for i in range(hot.CHAIN_SHARED_MIN)],
 ]
