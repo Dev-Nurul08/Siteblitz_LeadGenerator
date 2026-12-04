@@ -11,9 +11,9 @@
 - Rules and weights: `docs/DASHBOARD.md` "Hot leads". Tests: `backend/tests/test_scripts/test_places_hot.py` (8);
   with ranking + loader tests 30 passed. Shots: `E:\SiteBlitz-World-Business-Data\_work\dashboard_screens\2026-12-04\hot\`.
 
-## Numbers (2026-12-04 14:20, list v2; v3 rebuild started 14:25)
-- Tier 1 134,220, tier 2 209,600. Photos checked 4,102 leads; finished (mobile + >= 1 photo) 3,885 = COUNT.txt
-  (tier 1 2,487, tier 2 1,398). Facebook picture found for 3,937, none for 138, no numeric page id 22.
+## Numbers (2026-12-04 14:38, list v3)
+- Tier 1 139,189, tier 2 209,412. Photos checked 4,102 leads; finished (mobile + >= 1 photo) 3,878 = COUNT.txt
+  (tier 1 2,485, tier 2 1,393). Facebook picture found for 3,937, none for 138, no numeric page id 22.
   Archive snapshots used for 127 of the top 200 tier 1; 107 tier 1 leads have 2+ photos (logo + site / archive images).
 - Tier 1 is thin in states the crawler has not reached yet (Punjab, UP, Tamil Nadu, West Bengal): it grows as
   visits.jsonl grows (495k of 813k sites on 2026-12-04).
