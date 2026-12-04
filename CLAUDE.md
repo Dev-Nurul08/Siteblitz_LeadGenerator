@@ -43,3 +43,6 @@
 - India places (dashboard `#/places`): `%LOCALAPPDATA%\SiteBlitzLeadGen\data\india_places.db` (2.8 GB, C: SSD), filled by
   `scripts/load_india_places.py` (resumable; `--enrich-only` adds new crawler visits). Never `LIKE '%x%'` on its 2.6 M
   rows (40 s): names go through the `places_fts` trigram index, counts through the covering filter indexes.
+- Hot leads (`backend/app/places_hot.py`, `scripts/hot_leads_fetch.py`, docs/DASHBOARD.md "Hot leads"): the hourly places
+  refresh holds the places DB write lock for many minutes, so any other writer must retry (`while_locked`), and the hot
+  list scan (6-27 min) runs at most every 6 h. Overture has no ratings / reviews / hours: never fill them in.
