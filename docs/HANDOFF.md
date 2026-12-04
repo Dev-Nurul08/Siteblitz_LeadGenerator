@@ -1,3 +1,26 @@
+# HANDOFF addendum - D4 India hot leads - 2026-12-04 (Director task)
+
+## Done
+- `backend/app/places_hot.py`: tier 1 (tried to get online) / tier 2 (no website, site-pays category, confidence
+  >= 0.7), chains / govt / worship / ATM / bank / low-confidence / Tranco-popular dropped, hot_score + hot_rank, in
+  SQL (TEMP-table scan, short swap). The loader rebuilds it with the ranks (`update_hot_leads`, `HOT_VERSION`).
+- `scripts/hot_leads_fetch.py`: Facebook page picture (Graph, no token), own page (robots.txt first), Wayback
+  snapshot of lapsed / parked / dead sites; `lead.json` + photos per lead in
+  `E:\SiteBlitz-World-Business-Data\india\hot_leads\<overture_id>\`, `hot_leads.csv/xlsx`, `COUNT.txt` (KPI line).
+- API `GET /api/v1/places/hot`, `/places/hot/{id}/files/{name}`; page India places -> "Hot leads + photos".
+- Rules and weights: `docs/DASHBOARD.md` "Hot leads". Tests: `backend/tests/test_scripts/test_places_hot.py` (8);
+  with ranking + loader tests 30 passed. Shots: `E:\SiteBlitz-World-Business-Data\_work\dashboard_screens\2026-12-04\hot\`.
+
+## Known gaps
+- No ratings / reviews / hours / opening date in Overture: not scored, shown as "not in the data".
+- graph.facebook.com robots.txt says `Disallow: /` (API host); one call per lead. Turn off with `--sources site,archive`.
+- The hourly refresh holds the write lock for minutes; the fetcher retries (`while_locked`). It adds 6-9 min to a
+  refresh when ranks change.
+
+## Next
+- More photos: `.venv\Scripts\python.exe -X utf8 scripts\hot_leads_fetch.py --tier 1 --limit 1000 --sources facebook,site`
+  then `--refetch --limit N` (adds the archive, ~25 s per lead) for the leads you will pitch first.
+
 # HANDOFF — SiteBlitz Lead Generator — Phase E (email engine v2, E1-E6) — 2026-11-12
 
 ## Done

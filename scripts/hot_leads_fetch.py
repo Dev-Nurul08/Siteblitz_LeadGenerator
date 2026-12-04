@@ -406,6 +406,18 @@ def fetch_one(client: httpx.Client, out: Path, row: dict, sources: tuple = ("fac
     return lead
 
 
+def while_locked(action, what: str, tries: int = 12):
+    """Run a database write; when the hourly refresh holds the lock past the connection timeout, wait and retry
+    (up to tries x timeout). The fetched files are already on disk, so nothing is lost while waiting."""
+    for attempt in range(1, tries + 1):
+        try:
+            return action()
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or attempt == tries:
+                raise
+            log(f"{what}: database busy (hourly refresh), retry {attempt}")
+
+
 def save_media(db: sqlite3.Connection, lead: dict, out: Path) -> None:
     db.execute(
         "INSERT INTO hot_lead_media (id, overture_id, folder, photos, logo, files_json, facebook_status, site_check, "
@@ -499,9 +511,10 @@ def main(argv: Optional[list[str]] = None) -> int:
 
         path = Path(os.environ.get("PLACES_DB") or default_db())
     # 600 s: the hourly refresh holds the write lock for minutes while it re-ranks 2.6 M rows; a save waits for it.
-    db = sqlite3.connect(path, timeout=600, check_same_thread=False)
+    db = sqlite3.connect(path, timeout=300, check_same_thread=False)
     db.row_factory = sqlite3.Row
-    hot.ensure_schema(db)
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'hot_lead_media'").fetchone():
+        while_locked(lambda: hot.ensure_schema(db), "schema")
     if not args.export_only:
         where, params = ["1 = 1"], []
         if not args.refetch:
@@ -528,8 +541,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                             "facebook_status": "error", "site_check": "error", "error": repr(exc)[:300],
                             "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
                 with lock:
-                    save_media(db, lead, args.out)
-                    db.commit()
+                    def write() -> None:
+                        save_media(db, lead, args.out)
+                        db.commit()
+                    while_locked(write, f"save {lead['overture_id']}")
                     done += 1
                     finished += int(lead["finished"])
                     if done % 25 == 0:
