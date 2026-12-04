@@ -417,6 +417,17 @@ def iter_tranco(path: Path):
                     yield row[1], int(row[0])
 
 
+HOT_REBUILD_HOURS = 6   # the hot list scan takes 6-27 min under load: not on every hourly refresh
+
+
+def hot_leads_due(db: sqlite3.Connection) -> bool:
+    """A new HOT_VERSION, no list yet, or the last build is HOT_REBUILD_HOURS old."""
+    if meta_get(db, "hot_version") != hot.HOT_VERSION or not meta_get(db, "hot_built_at"):
+        return True
+    built = datetime.fromisoformat(meta_get(db, "hot_built_at"))
+    return (datetime.now(timezone.utc) - built).total_seconds() >= HOT_REBUILD_HOURS * 3600
+
+
 def update_hot_leads(db: sqlite3.Connection) -> None:
     """The hot-lead list (backend/app/places_hot.py, rules in docs/DASHBOARD.md "Hot leads"): rebuilt with the ranks,
     in SQL. Photos and lead.json files come from scripts/hot_leads_fetch.py and are kept across rebuilds."""
@@ -463,7 +474,7 @@ def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path
     new_ranking = meta_get(db, "rank_version") != ranking.RANK_VERSION   # e.g. a new state alias
     if not (full or changed or new_bands or new_ranking or ranked == 0 or not meta_get(db, "state_leaderboard")):
         log("ranks: nothing changed")
-        if meta_get(db, "hot_version") != hot.HOT_VERSION:
+        if hot_leads_due(db):
             update_hot_leads(db)
         return
     started = time.monotonic()
@@ -475,7 +486,8 @@ def update_ranking(db: sqlite3.Connection, tranco: Path | None, ranked_dir: Path
     meta_set(db, "visits_rows_last_run", 0)
     meta_set(db, "rank_version", ranking.RANK_VERSION)
     db.commit()
-    update_hot_leads(db)
+    if hot_leads_due(db):
+        update_hot_leads(db)
     if ranked_dir:
         from scripts.places_ranked_files import write_ranked_files
 

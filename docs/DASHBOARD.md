@@ -199,8 +199,9 @@ only when the fetch step loads a page (`coming_soon` in `hot_lead_media`).
 First build (2026-12-04, 2,598,248 places): **tier 1 127,824** (lapsed domain 96,844, site down 16,970, free builder
 6,000, WhatsApp only 3,967, directory as website 2,467, parked 1,303, goes to a directory 136, goes to social 126,
 social page as website 11), **tier 2 211,879**. Chains found: 2,173 names, 87 shared Facebook pages, 17,085 shared
-domains; 665 typo domains. Rebuild time 6-9 min (the hourly refresh adds it when ranks change); `HOT_VERSION` change =
-rebuilt once on the next run.
+domains; 665 typo domains. Rebuild time 6-27 min (load-dependent), so the hourly refresh rebuilds the list at most every 6 h
+(`HOT_REBUILD_HOURS`) or at once after a `HOT_VERSION` change. v2 (franchise brands dropped, 2026-12-04 13:16):
+**tier 1 134,220, tier 2 209,600**.
 
 **Photos** (`scripts/hot_leads_fetch.py`, best `hot_rank` first; one request at a time per source, 0.5-1.5 s apart,
 crawler UA, 30 s / 2-4 MB cap per request):
