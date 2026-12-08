@@ -430,6 +430,33 @@ def fetch_one(client: httpx.Client, out: Path, row: dict, sources: tuple = ("fac
     return lead
 
 
+def add_archive(client: httpx.Client, out: Path, row: dict) -> Optional[dict]:
+    """Add-only Wayback pass for a lead fetched before without the archive: the saved photos and lead.json fields are
+    kept (nothing is deleted, unlike fetch_one's refetch), archive images are appended after them."""
+    folder = out / row["overture_id"]
+    path = folder / "lead.json"
+    if not path.is_file():
+        return None
+    lead = json.loads(path.read_text(encoding="utf-8"))
+    saver = Saver(folder)
+    saver.files = list(lead.get("photos") or [])
+    for f in saver.files:
+        try:
+            saver.hashes.add(hashlib.sha1((folder / f["file"]).read_bytes()).hexdigest())
+        except OSError:
+            pass
+    if len(saver.files) >= MAX_PHOTOS or lead.get("site_check") == "loaded":
+        lead["archive_check"] = "not_needed"
+    else:
+        lead["archive_check"] = wayback(client, saver, row["website_checked"], lead)
+    lead["photos"] = saver.files
+    lead["logo"] = lead.get("logo") or next((f["file"] for f in saver.files if f["kind"] in ("logo", "facebook_profile")), None)
+    lead["finished"] = bool(lead["mobile"]) and bool(saver.files) and lead.get("facebook_status") != "page_gone"
+    lead["archive_fetched_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    path.write_text(json.dumps(lead, ensure_ascii=False, indent=2), encoding="utf-8")
+    return lead
+
+
 def while_locked(action, what: str, tries: int = 12):
     """Run a database write; when the hourly refresh holds the lock past the connection timeout, wait and retry
     (up to tries x timeout). The fetched files are already on disk, so nothing is lost while waiting."""
@@ -525,6 +552,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--refetch", action="store_true", help="also leads fetched before")
     parser.add_argument("--export-only", action="store_true")
+    parser.add_argument("--add-archive", action="store_true",
+                        help="add-only Wayback pass for fetched leads whose archive was never tried (keeps photos)")
     parser.add_argument("--sources", default="facebook,site,archive",
                         help="comma list: facebook, site, archive (the archive is the slow one: run it on fewer leads)")
     args = parser.parse_args(argv)
@@ -541,7 +570,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         while_locked(lambda: hot.ensure_schema(db), "schema")
     if not args.export_only:
         where, params = ["1 = 1"], []
-        if not args.refetch:
+        if args.add_archive:
+            # Resume: wayback() records its outcome in site_check, so a finished lead drops out of this filter.
+            marks = ",".join("?" * len(ARCHIVE_SIGNALS))
+            where.append(f"h.signal IN ({marks}) AND EXISTS (SELECT 1 FROM hot_lead_media m WHERE m.id = h.id "
+                         "AND m.site_check = 'skipped')")
+            params.extend(ARCHIVE_SIGNALS)
+        elif not args.refetch:
             where.append("NOT EXISTS (SELECT 1 FROM hot_lead_media m WHERE m.id = h.id)")
         if args.tier:
             where.append("h.tier = ?")
@@ -559,8 +594,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             def work(row: dict) -> None:
                 nonlocal done, finished
                 try:
-                    lead = fetch_one(client, args.out, row, sources)
+                    if args.add_archive:
+                        lead = add_archive(client, args.out, row)
+                        if lead is None:
+                            return
+                    else:
+                        lead = fetch_one(client, args.out, row, sources)
                 except Exception as exc:   # noqa: BLE001 - one bad lead must not stop the run
+                    if args.add_archive:   # never replace a good lead.json with an error stub in add-only mode
+                        log(f"add-archive {row['overture_id']}: {exc!r}"[:300])
+                        return
                     lead = {**lead_base(row), "photos": [], "logo": None, "finished": False,
                             "facebook_status": "error", "site_check": "error", "error": repr(exc)[:300],
                             "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}

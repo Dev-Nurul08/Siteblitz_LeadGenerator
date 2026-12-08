@@ -178,3 +178,31 @@ def test_archived_page_must_name_the_business():
     assert not fetch.about_this_business("Sanjivani English Medium School", "<title>Best Computer Shop in Mohali</title>")
     assert fetch.about_this_business("Rupal Hospital", "<h1>Welcome to RUPAL Hospital, Surat</h1>")
     assert fetch.looks_parked("<p>Domain for Sale. HotelRoyalRegency.com. Request Price.</p>")
+
+
+def test_add_archive_keeps_saved_photos(tmp_path, monkeypatch):
+    """The add-only archive pass appends archive images after the saved ones and never deletes a file."""
+    folder = tmp_path / "abc"
+    folder.mkdir()
+    (folder / "01_facebook_profile.jpg").write_bytes(b"old-photo")
+    lead = {"overture_id": "abc", "mobile": "+919800000000", "facebook_status": "picture", "site_check": "skipped",
+            "logo": "01_facebook_profile.jpg",
+            "photos": [{"file": "01_facebook_profile.jpg", "kind": "facebook_profile", "source": "fb", "url": "u",
+                        "bytes": 9, "width": 200, "height": 200}]}
+    (folder / "lead.json").write_text(json.dumps(lead), encoding="utf-8")
+
+    def fake_wayback(client, saver, url, data):
+        assert url == "http://old.example.in"
+        (saver.folder / "02_archived_image.jpg").write_bytes(b"new-photo")
+        saver.files.append({"file": "02_archived_image.jpg", "kind": "archived_image", "source": "a", "url": "u2",
+                            "bytes": 9, "width": 800, "height": 600})
+        data["archive_snapshot"] = {"url": "https://web.archive.org/web/2020/old.example.in", "date": "2020-01-01"}
+        return "snapshot"
+
+    monkeypatch.setattr(fetch, "wayback", fake_wayback)
+    out = fetch.add_archive(None, tmp_path, {"overture_id": "abc", "website_checked": "http://old.example.in"})
+    assert out["archive_check"] == "snapshot" and out["finished"]
+    assert [p["file"] for p in out["photos"]] == ["01_facebook_profile.jpg", "02_archived_image.jpg"]
+    assert (folder / "01_facebook_profile.jpg").read_bytes() == b"old-photo"
+    assert json.loads((folder / "lead.json").read_text(encoding="utf-8"))["archive_check"] == "snapshot"
+    assert fetch.add_archive(None, tmp_path, {"overture_id": "missing", "website_checked": "x"}) is None
