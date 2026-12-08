@@ -133,6 +133,18 @@ def read_retry(page: Path) -> str:
         return page.read_text(encoding="utf-8", errors="replace")
 
 
+def flag_antivirus(lead: dict, path: Path, page: Path, snap: str) -> str:
+    try:
+        page.unlink()
+    except OSError:
+        pass
+    lead["details"] = {"skipped": "Windows Defender flagged the archived page as malicious (the old site was probably "
+                                  "hacked); not read", "source": snap,
+                       "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    path.write_text(json.dumps(lead, ensure_ascii=False, indent=2), encoding="utf-8")
+    return "antivirus_flagged"
+
+
 def raw_url(snapshot: str) -> str:
     """https://web.archive.org/web/<ts>/<url> -> the unmodified page (id_), without the archive's toolbar."""
     return re.sub(r"/web/(\d+)/", r"/web/\1id_/", snapshot, count=1)
@@ -162,10 +174,16 @@ def one(client: httpx.Client, folder: Path, last: list) -> str:
         if r.status_code != 200 or len(r.content) > MAX_PAGE_BYTES:
             return f"http_{r.status_code}"
         page.write_bytes(r.content)
-        html = r.content.decode("utf-8", "replace")
-    else:
+    # Windows Defender blocks a read of an archived page it finds malicious (a hacked old site): Errno 22. Never work
+    # around it: the lead is marked, the file removed (it must not go into a zip), the pass goes on.
+    try:
         html = read_retry(page)
-    kept, dropped = check(run_sgai(page), html)
+        raw = run_sgai(page)
+    except (OSError, RuntimeError) as exc:
+        if isinstance(exc, RuntimeError) and "Errno 22" not in str(exc):
+            raise
+        return flag_antivirus(lead, path, page, snap)
+    kept, dropped = check(raw, html)
     lead["details"] = {**kept, "dropped": dropped, "source": snap, "page_file": page.name,
                        "extracted_by": "ScrapeGraphAI + local Qwen; every value checked against the page text",
                        "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}

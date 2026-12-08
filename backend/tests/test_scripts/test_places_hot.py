@@ -228,3 +228,23 @@ def test_details_keep_only_values_on_the_page():
     assert len(dropped) == 3   # the invented service, the name only inside a script, the phone not on the page
     assert det.raw_url("https://web.archive.org/web/20230201022850/https://a.com/") == \
         "https://web.archive.org/web/20230201022850id_/https://a.com/"
+
+
+def test_details_antivirus_flag_skips_the_lead(tmp_path, monkeypatch):
+    from scripts import hot_leads_details as det
+
+    folder = tmp_path / "x"
+    folder.mkdir()
+    (folder / "old_site.html").write_text("<p>bad</p>", encoding="utf-8")
+    snap = "https://web.archive.org/web/2020/http://x.in/"
+    (folder / "lead.json").write_text(json.dumps({"name": "X", "archive_snapshot": {"url": snap}}), encoding="utf-8")
+
+    def refused(page):
+        raise OSError(22, "Invalid argument")
+
+    monkeypatch.setattr(det, "read_retry", refused)
+    assert det.one(None, folder, [0.0]) == "antivirus_flagged"
+    lead = json.loads((folder / "lead.json").read_text(encoding="utf-8"))
+    assert "Defender" in lead["details"]["skipped"]
+    assert not (folder / "old_site.html").exists()
+    assert det.one(None, folder, [0.0]) == "had"   # not tried again
