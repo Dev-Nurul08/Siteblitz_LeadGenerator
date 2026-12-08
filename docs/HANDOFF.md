@@ -1,3 +1,18 @@
+# HANDOFF addendum - D4b hot leads: archive for all tier 1 + checked details - 2026-12-08
+
+- Gap found: 2,380 tier 1 leads (own domain lapsed / parked) never had the Wayback step (only the top 200 had it;
+  67% of those had an old site). `hot_leads_fetch.py --add-archive` adds it without deleting saved photos (resume by
+  `site_check`). Full run started 11:10 for 2,350 leads (~30 s each, ~20 h): log
+  `E:\SiteBlitz-World-Business-Data\_work\hot_archive\full-2026-12-08.log`. Test on 8: 3 old sites, 2-5 images each.
+- `scripts/hot_leads_details.py`: ScrapeGraphAI (local Qwen) reads the archived page (saved as `old_site.html`) for
+  about / services / people / year / timings / phones / emails / address / prices; every value is checked against the
+  page text, the rest goes to `details.dropped`. Test on 6: 4 with details, 0 invented values kept. Output
+  `hot_leads_details.csv`. A loop (`_work\hot_archive\details-loop.ps1`) runs it every 30 min until the archive pass ends.
+- Tools: Scrapling not needed (archive pages are plain HTML, httpx works). Agent Reach not used: Facebook / Instagram
+  need a login and its browser port is still the default (rule 9). Tier 2 (no website, 1,456) gets nothing new
+  from these sources.
+- Next: when both logs say done, zip `india\hot_leads` for the founder (asked 2026-12-08).
+
 # HANDOFF addendum - D4 India hot leads - 2026-12-04 (Director task)
 
 ## Done
