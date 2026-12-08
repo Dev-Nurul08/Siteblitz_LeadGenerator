@@ -211,7 +211,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     break
                 try:
                     result = one(client, folder, last)
-                except (subprocess.TimeoutExpired, httpx.HTTPError, ValueError) as exc:
+                # OSError: E: (the crawler's busy disk) once refused to read a file just written (Errno 22).
+                except (subprocess.TimeoutExpired, httpx.HTTPError, ValueError, OSError) as exc:
                     result = "error"
                     log(f"{folder.name}: {exc!r}"[:200])
                 except RuntimeError as exc:   # the model server is down: stop, nothing is marked
