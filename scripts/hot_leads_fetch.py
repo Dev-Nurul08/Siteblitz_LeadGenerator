@@ -57,7 +57,8 @@ MAX_IMAGE_BYTES = 4_000_000
 MIN_IMAGE_BYTES = 2_500
 MIN_IMAGE_SIDE = 150    # px; smaller is an icon or a spacer
 MIN_LOGO_SIDE = 48      # a logo may be small, a favicon is not a logo
-ARCHIVE_IMAGES = 5      # image requests per lead through the archive (the slowest, most limited source)
+BUSY_WAIT = 30.0        # seconds to back off when archive.org answers 502/503/504
+ARCHIVE_IMAGES = 5     # image requests per lead through the archive (the slowest, most limited source)
 TIMEOUT = 20.0
 DEADLINE = 30.0         # seconds for one whole request: a server dripping bytes must not hold a source's turn
 MAX_PAGE_BYTES = 2_000_000
@@ -129,16 +130,29 @@ class Gate:
 
     def get(self, client: httpx.Client, source: str, url: str, max_bytes: int = MAX_PAGE_BYTES, **kw) -> Fetched:
         with self.locks[source]:
-            wait = self.last[source] + SOURCE_GAP[source] - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            try:
-                return bounded_get(client, url, max_bytes, **kw)
-            finally:
-                self.last[source] = time.monotonic()
+            for attempt in range(3):
+                wait = self.last[source] + SOURCE_GAP[source] - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                try:
+                    r = bounded_get(client, url, max_bytes, **kw)
+                finally:
+                    self.last[source] = time.monotonic()
+                if source == "archive" and r.status_code == 429:
+                    raise RateLimited(url)   # browser-scraping rule 7: stop and tell the owner, never push on
+                if source == "archive" and r.status_code in (502, 503, 504) and attempt < 2:
+                    time.sleep(BUSY_WAIT)   # archive.org overloaded: back off, then try once more
+                    continue
+                return r
+            return r
+
+
+class RateLimited(Exception):
+    """archive.org answered 429: the whole run stops."""
 
 
 GATE = Gate()
+STOP = threading.Event()
 _ROBOTS: dict[str, Optional[RobotFileParser]] = {}
 _ROBOTS_LOCK = threading.Lock()
 
@@ -323,6 +337,7 @@ def wayback(client: httpx.Client, saver: Saver, url: str, lead: dict) -> str:
     """The newest archived copy of the site that is not a parking page (newest, then before 2023, before 2020)."""
     if not url:
         return "none"
+    busy = False   # a page that failed because archive.org was down must not count as "no usable copy"
     for stamp in (None, "20221231"):
         params = {"url": url}
         if stamp:
@@ -330,7 +345,7 @@ def wayback(client: httpx.Client, saver: Saver, url: str, lead: dict) -> str:
         try:
             info = GATE.get(client, "archive", "https://archive.org/wayback/available", params=params).json()
         except (httpx.HTTPError, ValueError):
-            return "error"
+            return "archive_busy"   # the lookup itself failed: try this lead again next run
         snap = (info.get("archived_snapshots") or {}).get("closest") or {}
         if not snap.get("available") or str(snap.get("status")) != "200":
             if stamp is None:
@@ -340,6 +355,10 @@ def wayback(client: httpx.Client, saver: Saver, url: str, lead: dict) -> str:
         try:
             r = GATE.get(client, "archive", f"https://web.archive.org/web/{ts}id_/{original}", follow_redirects=True)
         except httpx.HTTPError:
+            busy = True
+            continue
+        if r.status_code >= 500:
+            busy = True
             continue
         if r.status_code != 200 or looks_parked(r.text) or not about_this_business(lead["name"], r.text):
             continue
@@ -356,7 +375,8 @@ def wayback(client: httpx.Client, saver: Saver, url: str, lead: dict) -> str:
             saver.save(client, "archive", f"https://web.archive.org/web/{ts}im_/{img}",
                        "logo" if kind == "logo" else "archived_image", lead["archive_snapshot"]["url"])
         return "snapshot"
-    return "no_usable_copy"   # parked, someone else's site, or not loading
+    # archive_busy is tried again by the next --add-archive run; no_usable_copy is final.
+    return "archive_busy" if busy else "no_usable_copy"   # parked, someone else's site, or not loading
 
 
 def merge_text(lead: dict, fields: dict, source: str, label: str) -> None:
@@ -574,7 +594,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             # Resume: wayback() records its outcome in site_check, so a finished lead drops out of this filter.
             marks = ",".join("?" * len(ARCHIVE_SIGNALS))
             where.append(f"h.signal IN ({marks}) AND EXISTS (SELECT 1 FROM hot_lead_media m WHERE m.id = h.id "
-                         "AND m.site_check = 'skipped')")
+                         "AND m.site_check IN ('skipped', 'archive_busy', 'error'))")
             params.extend(ARCHIVE_SIGNALS)
         elif not args.refetch:
             where.append("NOT EXISTS (SELECT 1 FROM hot_lead_media m WHERE m.id = h.id)")
@@ -593,6 +613,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         with httpx.Client(headers=headers, timeout=TIMEOUT, follow_redirects=True) as client:
             def work(row: dict) -> None:
                 nonlocal done, finished
+                if STOP.is_set():
+                    return
                 try:
                     if args.add_archive:
                         lead = add_archive(client, args.out, row)
@@ -600,6 +622,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                             return
                     else:
                         lead = fetch_one(client, args.out, row, sources)
+                except RateLimited as exc:
+                    log(f"archive.org answered 429 (rate limit) for {exc}: run stopped")
+                    STOP.set()
+                    return
                 except Exception as exc:   # noqa: BLE001 - one bad lead must not stop the run
                     if args.add_archive:   # never replace a good lead.json with an error stub in add-only mode
                         log(f"add-archive {row['overture_id']}: {exc!r}"[:300])
@@ -620,6 +646,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             with ThreadPoolExecutor(args.workers) as pool:
                 list(pool.map(work, rows))
         log(f"fetch done: {done} leads, {finished} finished")
+        if STOP.is_set():
+            return 3   # no export, no DONE: the owner decides how to go on after a 429
     result = export(db, args.out)
     log(f"export: {result}")
     db.close()
