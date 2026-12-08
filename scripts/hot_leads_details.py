@@ -124,6 +124,15 @@ def run_sgai(html_file: Path) -> dict:
     return out if isinstance(out, dict) else {}
 
 
+def read_retry(page: Path) -> str:
+    """E: (the crawler's busy disk) sometimes refuses a read of a fresh file with Errno 22: wait, then once more."""
+    try:
+        return page.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        time.sleep(2)
+        return page.read_text(encoding="utf-8", errors="replace")
+
+
 def raw_url(snapshot: str) -> str:
     """https://web.archive.org/web/<ts>/<url> -> the unmodified page (id_), without the archive's toolbar."""
     return re.sub(r"/web/(\d+)/", r"/web/\1id_/", snapshot, count=1)
@@ -153,7 +162,9 @@ def one(client: httpx.Client, folder: Path, last: list) -> str:
         if r.status_code != 200 or len(r.content) > MAX_PAGE_BYTES:
             return f"http_{r.status_code}"
         page.write_bytes(r.content)
-    html = page.read_text(encoding="utf-8", errors="replace")
+        html = r.content.decode("utf-8", "replace")
+    else:
+        html = read_retry(page)
     kept, dropped = check(run_sgai(page), html)
     lead["details"] = {**kept, "dropped": dropped, "source": snap, "page_file": page.name,
                        "extracted_by": "ScrapeGraphAI + local Qwen; every value checked against the page text",
