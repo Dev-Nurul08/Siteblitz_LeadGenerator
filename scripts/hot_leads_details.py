@@ -148,6 +148,8 @@ def one(client: httpx.Client, folder: Path, last: list) -> str:
             last[0] = time.monotonic()
         if r.status_code == 429:
             raise RuntimeError("archive.org answered 429 (rate limit)")   # rule 7: stop, never push on
+        if r.status_code in (502, 503, 504):
+            time.sleep(30)   # archive.org overloaded: give it room; the lead is tried again next pass
         if r.status_code != 200 or len(r.content) > MAX_PAGE_BYTES:
             return f"http_{r.status_code}"
         page.write_bytes(r.content)
