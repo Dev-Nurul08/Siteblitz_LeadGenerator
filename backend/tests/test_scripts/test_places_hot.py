@@ -206,3 +206,25 @@ def test_add_archive_keeps_saved_photos(tmp_path, monkeypatch):
     assert (folder / "01_facebook_profile.jpg").read_bytes() == b"old-photo"
     assert json.loads((folder / "lead.json").read_text(encoding="utf-8"))["archive_check"] == "snapshot"
     assert fetch.add_archive(None, tmp_path, {"overture_id": "missing", "website_checked": "x"}) is None
+
+
+def test_details_keep_only_values_on_the_page():
+    from scripts import hot_leads_details as det
+
+    html = ("<html><script>var x='Fake Person';</script><h1>Dhange Hospital</h1><p>Established in 1979, a "
+            "multi-specialty hospital serving Bhiwandi.</p><li>Emergency Dialysis</li><p>Dr. Kamran Momin, "
+            "Surgeon</p><p>Call +91 86056 92226</p></html>")
+    raw = {"about": "Established in 1979, a multi-specialty hospital serving Bhiwandi.",
+           "services": ["Emergency Dialysis", "Heart Transplant"], "year_established": 1979,
+           "people": [{"name": "Dr. Kamran Momin", "role": "Surgeon"}, {"name": "Fake Person", "role": "CEO"}],
+           "phone_numbers": ["8605692226", "+91 98765 43210"], "emails": None}
+    kept, dropped = det.check(raw, html)
+    assert kept["services"] == ["Emergency Dialysis"]
+    assert kept["year_established"] == "1979"
+    assert kept["people"] == ["Dr. Kamran Momin (Surgeon)"]
+    assert kept["phone_numbers"] == ["8605692226"]
+    assert kept["about"].startswith("Established in 1979")
+    assert "emails" not in kept
+    assert len(dropped) == 3   # the invented service, the name only inside a script, the phone not on the page
+    assert det.raw_url("https://web.archive.org/web/20230201022850/https://a.com/") == \
+        "https://web.archive.org/web/20230201022850id_/https://a.com/"
