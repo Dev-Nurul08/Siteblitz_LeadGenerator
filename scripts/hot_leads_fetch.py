@@ -253,9 +253,10 @@ class Saver:
     def save(self, client: httpx.Client, source: str, url: str, kind: str, origin: str) -> Optional[str]:
         if len(self.files) >= MAX_PHOTOS:
             return None
+        url = re.sub(r"[\r\n\t]", "", url).strip()   # browsers drop line breaks inside src="..."; httpx refuses them
         try:
             r = GATE.get(client, source, url, max_bytes=MAX_IMAGE_BYTES)
-        except httpx.HTTPError:
+        except (httpx.HTTPError, httpx.InvalidURL):   # InvalidURL is not an HTTPError
             return None
         kind_ok = r.headers.get("content-type", "").split(";")[0].strip().lower()
         if r.status_code != 200 or not kind_ok.startswith("image/") or kind_ok == "image/svg+xml":
