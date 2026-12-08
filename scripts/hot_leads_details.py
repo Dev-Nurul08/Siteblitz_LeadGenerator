@@ -107,8 +107,10 @@ def check(raw: dict, html: str) -> tuple[dict, list]:
 
 
 def run_sgai(html_file: Path) -> dict:
-    r = subprocess.run([str(SGAI_PYTHON), "-I", str(SGAI_SCRIPT), PROMPT, str(html_file)], capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=SGAI_TIMEOUT)
+    # -X utf8: sgai.py prints the JSON to a pipe, which is cp1252 on Windows; a "₹" in a price crashed it.
+    # (-I ignores PYTHONUTF8 / PYTHONIOENCODING, so it has to be the -X flag.)
+    r = subprocess.run([str(SGAI_PYTHON), "-I", "-X", "utf8", str(SGAI_SCRIPT), PROMPT, str(html_file)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=SGAI_TIMEOUT)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1:] or ["sgai failed"])
     out = json.loads(r.stdout[r.stdout.index("{"):])
