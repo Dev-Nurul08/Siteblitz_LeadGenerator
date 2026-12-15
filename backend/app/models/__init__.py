@@ -70,6 +70,7 @@ from backend.app.models.replies import (
     ReplyDraft,
     ReplySuppression,
 )
+from backend.app.models.contact_group import BusinessContactGroup
 
 __all__ = [
     "Source",
@@ -126,4 +127,5 @@ __all__ = [
     "ReplySuppression",
     "OpportunitySnapshot",
     "BriefRun",
+    "BusinessContactGroup",
 ]
