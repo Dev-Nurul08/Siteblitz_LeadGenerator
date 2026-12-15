@@ -29,14 +29,14 @@ def one(records, facts=None):
 
 
 def test_placeholder_phone_values():
-    for raw in ["9" * 10, "+91 " + "1234567890", "98" * 5, "+91 " + "9876543210", "0" + "7" * 10]:
+    for raw in ["9" * 10, "+91 12345 67890", "98" * 5, "+91 98765 43210", "0" + "7" * 10]:
         value = rules.check_phone(raw)
         assert value is not None and value.problem == rules.P_PLACEHOLDER, raw
 
 
 def test_phone_formats():
     mobile = rules.check_phone(num(12))
-    assert (mobile.kind, mobile.problem, mobile.display) == ("in_mobile", None, "+917601248251")
+    assert (mobile.kind, mobile.problem, mobile.display) == ("in_mobile", None, num(12).replace(" ", ""))
     assert rules.check_phone("0091 76012 48251").key == mobile.key            # 0091 and +91 are the same number
     land = rules.check_phone(landline(5))
     assert (land.kind, land.problem) == ("in_landline", None)
@@ -149,7 +149,7 @@ def test_duplicate_by_phone_with_matching_names_is_merged():
     ub = businesses[0]
     assert ub.id == 10 and ub.members == [10, 11] and ub.merge_reasons == ["phone"]
     assert rules.DUPLICATE in ub.states
-    assert ub.phones == ["+917600348251"]                                   # one number, written once
+    assert ub.phones == [num(3).replace(" ", "")]                           # one number, written once
     assert ub.group == Group.PHONE_AND_EMAIL                                 # the duplicate's e-mail is kept
 
 

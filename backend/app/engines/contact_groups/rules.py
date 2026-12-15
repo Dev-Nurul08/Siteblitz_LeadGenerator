@@ -99,7 +99,7 @@ def check_phone(raw: Optional[str]) -> Optional[PhoneValue]:
     India: +91 / 0091 / 0 prefixes are dropped; 10 digits remain. 6-9 first = mobile; 1-5 first = landline with its STD
     code (Surat 261..., Navsari 2637...). 0 first, or any other length, is a format problem.
     Other countries: only with an explicit + or 00 and 8-15 digits (E.164); the number is kept as written.
-    Placeholder: one or two distinct digits (9999999999, 9898989898) or a straight run (1234567890, 9876543210).
+    Placeholder: one or two distinct digits (99999 99999, 98989 89898) or a straight run (12345 67890, 98765 43210).
     """
     if raw is None or not str(raw).strip():
         return None
