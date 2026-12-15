@@ -1,0 +1,5 @@
+[
+ "{\"data\": {\"user\": {\"username\": \"siteblitzhq\", \"biography\": \"our own bio - must never be read as the lead\", \"follower_count\": 5}}}",
+ "{\"data\": {\"user\": {\"pk\": \"7test_home_bakery\", \"username\": \"test_home_bakery\", \"full_name\": \"Test Home Bakery\", \"biography\": \"Home-baked goods\\nCollection in Testville\\norders: hello@testbakery.example\", \"bio_links\": [{\"url\": \"https://linktr.ee/testbakery\", \"title\": \"menu\"}], \"external_url\": \"https://linktr.ee/testbakery\", \"follower_count\": 791, \"following_count\": 300, \"media_count\": 198, \"is_business\": true, \"is_private\": false, \"is_verified\": false, \"category\": \"Bakery\", \"city_name\": \"Testville\", \"friendship_status\": {\"following\": false}}}}",
+ "{\"data\": {\"xdt_api__v1__feed__user_timeline_graphql_connection\": {\"edges\": [{\"node\": {\"code\": \"DDD444\", \"taken_at\": 1797200000, \"user\": {\"username\": \"test_home_bakery\"}, \"caption\": {\"text\": \"Fully booked for custom orders this week, thank you Testville!\"}}}]}}}"
+]

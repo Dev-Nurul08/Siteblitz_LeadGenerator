@@ -532,6 +532,23 @@ backend/tests/test_qualification/test_output_validator.py .....          [100%]
 
 ---
 
+## Social Lead Radar (read-only, 2026-12-14)
+
+`social_radar/` finds businesses on Instagram / Threads / LinkedIn through the owner's logged-in
+Chrome windows (CDP 9444 / 9446), scores each with Qwen and writes a personal comment / DM draft for
+a human to send from the SiteBlitz admin. It only navigates, scrolls and reads (allowlist in
+`social_radar/safety.py`, at most 40 page loads per platform per hour, 8-20 s waits, stop on any
+warning). Full details and commands: [`social_radar/README.md`](social_radar/README.md).
+
+```powershell
+$py = "E:\House\E\tmp\Siteblitz_LeadGenerator\.venv\Scripts\python.exe"
+& $py -m social_radar run --platforms instagram,linkedin
+& $py -m social_radar import --url https://siteblitz.in --file social_radar\out\drafts-<runId>.jsonl --dry-run
+& $py -m pytest social_radar
+```
+
+---
+
 ## 📄 License
 
 Internal proprietary software developed for SiteBlitz agency customer acquisition and sales automation. All rights reserved.
