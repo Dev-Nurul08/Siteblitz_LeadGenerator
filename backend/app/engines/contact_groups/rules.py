@@ -64,9 +64,9 @@ P_SHARED_UNRELATED = "shared_unrelated"
 NOTE_SHARED = "shared_with_other_businesses"      # a note, not a problem: the value stays usable
 
 # A phone or e-mail listed by this many unique businesses whose names share no first word is a directory, agency or
-# data-entry value, not theirs: set aside. Measured 15 Dec 2026 on siteblitz_leads.db: 13 numbers are listed by 3-4
-# unrelated names (one group's projects, one clinic's doctors, one franchisee's brands: real shared numbers) and one by
-# 10 unrelated food shops (not theirs).
+# data-entry value, not theirs: set aside. Measured 15 Dec 2026 on siteblitz_leads.db: 12 numbers are listed by 3
+# unrelated names (names that look like one group's projects, one clinic's doctors, one franchisee's brands: real shared
+# numbers) and one by 10 unrelated food shops (not theirs).
 SET_ASIDE_MIN_UNRELATED = 5
 P_SUPPRESSED = "suppressed"
 P_VERIFIER_INVALID = "verifier_invalid"
@@ -135,7 +135,7 @@ _EMAIL = re.compile(r"^[a-z0-9!#$%&'*+/=?^_`{|}~.\-]+@(?:[a-z0-9](?:[a-z0-9-]*[a
 # Real mail providers whose names are one or two letters away from a FREE_MAIL name (never typos).
 REAL_MAIL_DOMAINS = {"mail.com", "email.com", "gmx.com", "gmx.net", "zoho.com", "zohomail.in", "rediff.com",
                      "outlook.in", "live.in", "hotmail.co.in", "hotmail.co.uk", "yahoo.co.uk", "aol.in", "me.com",
-                     "mac.com", "yandex.com", "inbox.com", "mail.ru"}
+                     "mac.com", "yandex.com", "inbox.com", "mail.ru", "y7mail.com"}
 PLACEHOLDER_LOCAL_PARTS = {"test", "testing", "example", "sample", "dummy", "abc", "xyz", "abcd", "asdf", "qwerty",
                            "noemail", "nomail", "none", "null", "na", "nil", "no", "email", "youremail", "yourname"}
 PLACEHOLDER_DOMAINS = {"example.com", "example.in", "example.org", "test.com", "domain.com", "yourdomain.com",

@@ -52,7 +52,8 @@ def test_email_checks():
     assert rules.check_email("Info@Bakery.Test ").address == "info@bakery.test"
     for typo in ["owner@gamil.com", "owner@gmai.com", "owner@gmail.con", "owner@gmil.com", "owner@yaho.com"]:
         assert rules.check_email(typo).problem == rules.P_TYPO_DOMAIN, typo
-    for real in ["owner@ymail.com", "owner@mail.com", "owner@gmail.com", "owner@outlook.in", "info@coolline.in"]:
+    for real in ["owner@ymail.com", "owner@y7mail.com", "owner@mail.com", "owner@gmail.com", "owner@outlook.in",
+                 "info@coolline.in", "info@aon.com", "info@adoll.com"]:
         assert rules.check_email(real).problem is None, real
     assert rules.check_email("test@bakery.test").problem == rules.P_PLACEHOLDER
     assert rules.check_email("noreply@bakery.test").problem == rules.P_SYSTEM_MAILBOX
