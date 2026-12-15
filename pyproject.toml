@@ -32,6 +32,13 @@ dependencies = [
     "scrapy>=2.11.0",
     "beautifulsoup4>=4.12.0",
     "lxml>=5.0.0",
+    # AI outreach writer (phase 13). On this Windows machine Smart App Control blocks jiter 0.19 (an anthropic
+    # dependency); `pip install --force-reinstall --no-deps jiter==0.8.2` loads fine.
+    "anthropic>=2.7.0",
+    # Pure-Python language detector used to verify the language the writer declared
+    "langdetect>=1.0.9",
+    # Dashboard sign-in: argon2id password hash (backend/app/auth.py). Loads under Smart App Control (2026-12-04).
+    "argon2-cffi>=23.1.0",
     # Validation & Settings
     "pydantic>=2.8.0",
     "pydantic-settings>=2.4.0",
@@ -46,10 +53,14 @@ dependencies = [
     "structlog>=24.0.0",
     "tenacity>=8.5.0",
     "click>=8.1.0",
+    # Time-zone data for zoneinfo (Asia/Kolkata): Windows has no system tz database. Pure Python data package.
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
 dev = [
+    # Local SMTP server on 127.0.0.1 for the sender worker tests (pure Python)
+    "aiosmtpd>=1.4.6",
     "pytest>=8.0.0",
     "pytest-asyncio>=0.23.0",
     "pytest-cov>=5.0.0",

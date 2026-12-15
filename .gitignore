@@ -39,6 +39,8 @@ frontend/dist/
 *.db
 *.db-journal
 *.sqlite3
+# The sender worker's lock file (email engine v2, E2), next to the database
+outreach_worker.lock
 
 # OS
 .DS_Store
@@ -54,3 +56,7 @@ docker-compose.override.yml
 # Screenshots that show real businesses' names / phones / emails (kept local, not published)
 docs/screenshots/phase-1b/
 docs/screenshots/ui/
+
+# QA / batch screenshots that show real businesses' names or the studio phone (kept local, not published; removed 2026-12-15, LG-PRIVACY)
+docs/qa/screens/
+docs/screenshots/e3-batch/

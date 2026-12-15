@@ -2,12 +2,13 @@
 // route transitions (row 18), progress line signature, reduced motion (row 19).
 import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
-import { Crosshair, Flame, ListChecks, Search, Send, Settings } from 'lucide-react'
+import { Crosshair, Flame, ListChecks, LogOut, MapPinned, Search, Send, Settings } from 'lucide-react'
 import api from './services/api'
 import { STEPS, useRoute } from './lib/router'
 import { Ticker } from './components/ui'
 import { refreshStats } from './lib/stats'
 import { ease, ms } from './motion'
+import SignInPage from './pages/SignInPage'
 
 const FindPage = lazy(() => import('./pages/FindPage'))
 const ReviewPage = lazy(() => import('./pages/ReviewPage'))
@@ -15,6 +16,7 @@ const HotLeadsPage = lazy(() => import('./pages/HotLeadsPage'))
 const OutreachPage = lazy(() => import('./pages/OutreachPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const LeadRadarPage = lazy(() => import('./pages/LeadRadarPage'))
+const PlacesPage = lazy(() => import('./pages/PlacesPage'))
 
 const PAGES = {
   find: FindPage,
@@ -23,6 +25,7 @@ const PAGES = {
   outreach: OutreachPage,
   settings: SettingsPage,
   radar: LeadRadarPage,
+  places: PlacesPage,
 }
 const STEP_ICONS = { find: Search, review: ListChecks, leads: Flame, outreach: Send }
 
@@ -56,7 +59,7 @@ function Connector({ index, done }) {
   )
 }
 
-function Header({ route, stats }) {
+function Header({ route, stats, onSignOut }) {
   const counts = {
     find: stats?.jobs,
     review: (stats?.needs_review ?? 0) + (stats?.unassessed ?? 0),
@@ -70,7 +73,7 @@ function Header({ route, stats }) {
         initial={entrance ? { '--bar': 0 } : false} animate={{ '--bar': 1 }}
         transition={{ duration: 0.6, ease: ease.entrance }}>
         <a className="brand" href="#/find" style={{ color: 'var(--ink)', textDecoration: 'none' }}>
-          <span className="brand-tile">S</span><span>SiteBlitz Lead Generator</span>
+          <span className="brand-tile">S</span><span className="brand-name">SiteBlitz Lead Generator</span>
         </a>
         <ol className="steps" aria-label="Workflow">
           {STEPS.map((s, i) => (
@@ -89,12 +92,18 @@ function Header({ route, stats }) {
           ))}
         </ol>
         <div className="header-end">
-          <a className="btn btn-sm" href="#/radar" aria-current={route === 'radar' ? 'page' : undefined}>
+          <a className="btn btn-sm" href="#/places" aria-current={route === 'places' ? 'page' : undefined} aria-label="India places">
+            <MapPinned size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">India places</span>
+          </a>
+          <a className="btn btn-sm" href="#/radar" aria-current={route === 'radar' ? 'page' : undefined} aria-label="Lead Radar">
             <Crosshair size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Lead Radar</span>
           </a>
-          <a className="btn btn-sm" href="#/settings" aria-current={route === 'settings' ? 'page' : undefined}>
+          <a className="btn btn-sm" href="#/settings" aria-current={route === 'settings' ? 'page' : undefined} aria-label="Settings">
             <Settings size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Settings</span>
           </a>
+          <button className="btn btn-sm header-signout" type="button" onClick={onSignOut} aria-label="Sign out">
+            <LogOut size={16} strokeWidth={1.75} aria-hidden="true" /><span className="label-text">Sign out</span>
+          </button>
         </div>
       </motion.header>
       <nav className="bottombar" aria-label="Workflow">
@@ -111,7 +120,25 @@ function Header({ route, stats }) {
   )
 }
 
+// Owner session (backend/app/auth.py): 'checking' until /auth/me answers, then 'in' or 'out'. Any 401 from the
+// API (the session expired, or the password was changed) fires 'sb:signed-out' and brings the sign-in back.
 export default function App() {
+  const [session, setSession] = useState('checking')
+  useEffect(() => {
+    api.auth.me().then(() => setSession('in')).catch(() => setSession('out'))
+    const out = () => setSession('out')
+    window.addEventListener('sb:signed-out', out)
+    return () => window.removeEventListener('sb:signed-out', out)
+  }, [])
+  const signOut = useCallback(() => {
+    api.auth.logout().catch(() => {}).finally(() => setSession('out'))
+  }, [])
+  if (session === 'checking') return null
+  if (session === 'out') return <SignInPage onSignedIn={() => setSession('in')} />
+  return <Dashboard onSignOut={signOut} />
+}
+
+function Dashboard({ onSignOut }) {
   const { route, params } = useRoute()
   const stats = useStats()
   const reduce = useReducedMotion()
@@ -119,7 +146,7 @@ export default function App() {
   useEffect(() => { refreshStats() }, [route])
   return (
     <MotionConfig reducedMotion="user">
-      <Header route={route} stats={stats} />
+      <Header route={route} stats={stats} onSignOut={onSignOut} />
       <AnimatePresence mode="wait" initial={false}>
         <motion.main key={route} className="page"
           initial={{ opacity: 0, y: reduce ? 0 : 8 }} animate={{ opacity: 1, y: 0 }}

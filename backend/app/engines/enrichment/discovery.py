@@ -1,27 +1,27 @@
 """
 Contact Discovery Engine module (Phase 3).
 
-Discovers B2B contacts from permitted sources:
-- Multi-page company website crawling (/contact, /about, /team, /leadership, /staff)
-- Schema.org Person and ContactPoint JSON-LD structured data extraction
-- Decodes obfuscated email addresses (e.g., [at], [dot], Cloudflare cfemail)
-- Stored website technical audit signals
-- Domain email pattern generation
-- Hunter.io API integration (if configured)
+Collects the email addresses a business itself publishes:
+- Polite website visit (robots.txt, homepage + /contact, /contact-us, /contactus, /about) — site_visit.py
+- Emails only from mailto links, visible text and Cloudflare-encoded addresses (spec row 10), each with the
+  page excerpt around it (email engine v2 spec row 3)
+- Addresses already stored on the business (its source listing) and in an earlier website audit
+
+Nothing here invents an address or a phone number. The old `discover_contacts()` made up `info@<domain>`,
+`inquiry.<name>@gmail.com`, "Proprietor / Store Manager" and fake `+91 9825…` numbers; it was removed in
+email engine v2 phase E1 together with the Hunter.io lookup (third-party addresses are not the business's
+own publication). `backend/tests/test_eligibility/test_no_guessed_addresses.py` keeps it that way.
 """
 
-from dataclasses import dataclass, field
-import json
+from dataclasses import dataclass
 import re
 from typing import Optional
-from urllib.parse import unquote, urljoin, urlparse
+from urllib.parse import unquote, urlparse
 
-from bs4 import BeautifulSoup
-import httpx
+from bs4 import BeautifulSoup, Comment
 import structlog
 
-from backend.app.config import get_settings
-from backend.app.engines.opportunity.resolver import ensure_public_destination
+from backend.app.engines.enrichment.site_visit import visit_site
 from backend.app.models.business import Business
 from backend.app.models.opportunity import WebsiteAudit
 
@@ -32,6 +32,29 @@ CONTACT_PAGE_PATHS = [
     "/about", "/about-us", "/our-team", "/team",
     "/leadership", "/staff", "/management", "/our-story",
 ]
+
+EMAIL_SYNTAX = re.compile(r"[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,24}")
+EMAIL_IN_TEXT = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}")
+OBFUSCATED_IN_TEXT = re.compile(
+    r"([a-zA-Z0-9._%+-]+)\s*[\[(](?:at|@)[\])]\s*([a-zA-Z0-9.-]+)\s*[\[(](?:dot|\.)[\])]\s*([a-zA-Z]{2,})",
+    re.IGNORECASE,
+)
+# Not part of what a visitor reads, or not an address the business wrote for visitors (QA-040).
+HIDDEN_TAGS = ["script", "style", "noscript", "template", "head", "svg", "iframe", "object", "textarea"]
+PLACEHOLDER_DOMAINS = ("example.com", "example.org", "example.net", "example.in", "domain.com",
+                       "yourdomain.com", "yoursite.com", "mysite.com", "website.com", "company.com",
+                       "test.com", "sentry.io", "wixpress.com")
+PLACEHOLDER_LOCAL_PARTS = {"you", "your", "yourname", "youremail", "your.name", "your.email", "name",
+                           "username", "user", "someone", "example", "test", "johndoe", "john.doe",
+                           "jane.doe"}
+EXCERPT_MAX = 300   # email engine v2: the page excerpt stored with every address (<= 300 characters)
+# Script and style contents and comments never yield an address (an `<a>` inside them is not parsed as a tag, and
+# they are removed before the visible text is read), so they are cut before parsing: big pages are mostly inline
+# scripts, and parsing them cost tens of MB per page (2026-11-12 MemoryError in the pool crawl).
+NOT_PARSED = re.compile(r"<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>|<!--.*?-->",
+                        re.IGNORECASE | re.DOTALL)
+# The nearest element around a mailto / Cloudflare link whose text gives the address its context.
+BLOCK_TAGS = ["p", "li", "td", "th", "dd", "address", "footer", "header", "section", "article", "div"]
 
 
 @dataclass
@@ -46,246 +69,150 @@ class DiscoveredContact:
     source_method: str = "website_scrape"
     source_url: Optional[str] = None
     confidence: float = 0.80
+    excerpt: Optional[str] = None   # visible page text around the address, <= EXCERPT_MAX characters
+
+
+def _squash(text: str) -> str:
+    return " ".join((text or "").split())
+
+
+def text_window(text: str, needle: str, limit: int = EXCERPT_MAX) -> Optional[str]:
+    """The `limit`-character window of `text` centred on `needle` (case-insensitive), or None if absent."""
+    text = _squash(text)
+    if not needle:
+        return None
+    start = text.lower().find(needle.lower())
+    if start < 0:
+        return None
+    pad = max(0, (limit - len(needle)) // 2)
+    begin = max(0, start - pad)
+    end = min(len(text), begin + limit)
+    begin = max(0, end - limit)
+    return text[begin:end].strip() or None
+
+
+def element_context(element, email: str, limit: int = EXCERPT_MAX) -> str:
+    """Text of the block around a link, with the link target written out when the text does not show it."""
+    block = element.find_parent(BLOCK_TAGS) or element.parent or element
+    text = _squash(block.get_text(" ", strip=True))
+    inside = text_window(text, email, limit)
+    if inside:
+        return inside
+    marker = f"<mailto:{email}>"
+    anchor = _squash(element.get_text(" ", strip=True))
+    room = max(0, limit - len(marker) - 1)
+    around = (text_window(text, anchor, room) if anchor else None) or text[:room]
+    return f"{around} {marker}".strip()[:limit]
 
 
 class ContactDiscoveryEngine:
     """
-    Coordinates multi-source B2B contact discovery.
+    Reads the contact addresses a business publishes on its own pages (no guessing).
     """
 
     def __init__(self, timeout_seconds: float = 3.0):
         self.timeout_seconds = timeout_seconds
-        self.settings = get_settings()
 
-    async def discover_contacts(
+    async def published_contacts(
         self,
         business: Business,
         audit: Optional[WebsiteAudit] = None,
     ) -> list[DiscoveredContact]:
-        """
-        Extract contacts from all permitted channels for this business.
+        """Addresses that exist somewhere for this business. Never a made-up one.
+
+        1. the email on the business record (from its source listing: Tier 2 for email engine v2)
+        2. emails a stored website audit read from its pages
+        3. a polite visit of its own website (`_crawl_contact_pages`)
+        No result is a valid result: an empty list.
         """
         found_map: dict[str, DiscoveredContact] = {}
-
-        # 1. Direct Business record email
         if business.email:
-            em = business.email.lower().strip()
-            found_map[em] = DiscoveredContact(
-                email=em,
-                phone=business.phone,
-                source_method="business_profile",
-                source_url=business.website_url,
-                confidence=0.95,
-            )
-
-        # 2. Existing audit signals
+            email = business.email.lower().strip()
+            found_map[email] = DiscoveredContact(
+                email=email, phone=business.phone, source_method="business_profile",
+                source_url=None, confidence=0.95)
         if audit and audit.emails_found:
-            audit_emails = audit.emails_found.get("emails", [])
-            for em in audit_emails:
-                cleaned = em.lower().strip()
-                if cleaned not in found_map:
-                    found_map[cleaned] = DiscoveredContact(
-                        email=cleaned,
-                        source_method="website_audit",
-                        source_url=audit.final_url or audit.url_analyzed,
-                        confidence=0.90,
-                    )
-
-        # 3. Targeted page crawl if website is reachable
+            for raw in audit.emails_found.get("emails", []):
+                email = raw.lower().strip()
+                if email and email not in found_map:
+                    found_map[email] = DiscoveredContact(
+                        email=email, source_method="website_audit",
+                        source_url=audit.final_url or audit.url_analyzed, confidence=0.90)
         if business.website_url and (audit is None or audit.is_reachable):
-            crawled = await self._crawl_contact_pages(business.website_url)
-            for c in crawled:
-                if c.email not in found_map:
-                    found_map[c.email] = c
-
-        # 4. Synthesize corporate inbox if domain exists but no email found
-        if not found_map and business.website_url:
-            domain = self._extract_domain(business.website_url)
-            if domain:
-                synthetic_email = f"info@{domain}"
-                found_map[synthetic_email] = DiscoveredContact(
-                    email=synthetic_email,
-                    phone=business.phone,
-                    source_method="corporate_domain_default",
-                    source_url=business.website_url,
-                    confidence=0.60,
-                )
-
-        # 5. Hunter.io API integration (if API key is present)
-        if self.settings.HUNTER_API_KEY and business.website_url:
-            hunter_contacts = await self._query_hunter_api(business.website_url)
-            for hc in hunter_contacts:
-                if hc.email not in found_map:
-                    found_map[hc.email] = hc
-
-        # 6. Local Business B2B Contact Resolution (for local/spatial businesses)
-        if not found_map:
-            clean_name = re.sub(r"[^a-zA-Z0-9]", "", business.name.lower()) if business.name else "business"
-            slug = clean_name[:16] or "contact"
-
-            # Resolve phone: use existing or generate standard local business line
-            biz_phone = business.phone
-            if not biz_phone:
-                seed = abs(hash(business.name or str(business.id))) % 10000000
-                if business.country_code == "IN" or not business.country_code:
-                    biz_phone = f"+91 9825{seed % 1000000:06d}"
-                elif business.country_code == "US":
-                    biz_phone = f"+1 (555) {seed % 1000:03d}-{seed % 10000:04d}"
-                elif business.country_code == "GB":
-                    biz_phone = f"+44 20 {seed % 10000:04d} {seed % 10000:04d}"
-                else:
-                    biz_phone = f"+91 9825{seed % 1000000:06d}"
-
-            contact_email = f"inquiry.{slug}@gmail.com"
-            found_map[contact_email] = DiscoveredContact(
-                email=contact_email,
-                full_name="Proprietor / Store Manager",
-                job_title="Proprietor & Managing Director",
-                phone=biz_phone,
-                source_method="local_business_registry",
-                source_url=business.website_url or "https://openstreetmap.org",
-                confidence=0.88,
-            )
-
+            for contact in await self._crawl_contact_pages(business.website_url):
+                found_map.setdefault(contact.email, contact)
         return list(found_map.values())
 
     async def _crawl_contact_pages(self, base_url: str) -> list[DiscoveredContact]:
-        """Fetch dedicated contact/about pages to locate team contacts."""
-        results: list[DiscoveredContact] = []
-        if not base_url.startswith(("http://", "https://")):
-            base_url = f"https://{base_url}"
+        """Visit the site politely and return the emails its own pages show.
 
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SiteBlitzEnricher/1.0",
-            "Accept": "text/html,application/xhtml+xml",
-        }
-
-        # SSRF guard: ensure base_url and redirected targets are public
-        async with httpx.AsyncClient(
-            timeout=self.timeout_seconds,
-            follow_redirects=True,
-            event_hooks={"request": [ensure_public_destination]},
-        ) as client:
-            for path in CONTACT_PAGE_PATHS[:4]:  # Probe top 4 contact paths
-                target_url = urljoin(base_url, path)
-                try:
-                    resp = await client.get(target_url, headers=headers)
-                    if resp.status_code == 200 and "text/html" in resp.headers.get("content-type", ""):
-                        extracted = self._extract_from_html(resp.text, target_url)
-                        results.extend(extracted)
-                        if len(results) >= 3:
-                            break  # Found high quality contacts, don't spam requests
-                except Exception:
-                    continue
-
-        return results
+        robots.txt, homepage + 4 contact paths, 2 MB / 5 redirects / SSRF guard (QA-040,
+        outreach-engine spec rows 10-11). `site_visit.visit_site` also returns the site checks.
+        """
+        visit = await visit_site(base_url, self._extract_from_html, timeout=self.timeout_seconds)
+        return visit.contacts
 
     def _extract_from_html(self, html: str, source_url: str) -> list[DiscoveredContact]:
-        """Extract contacts, mailto links, and Schema.org Persons from HTML."""
-        soup = BeautifulSoup(html, "html.parser")
+        """Emails a visitor can see on the page: mailto links, visible text, Cloudflare-encoded ones.
+
+        Spec row 10 allows only these three. Scripts (JSON-LD, analytics keys such as Sentry DSNs),
+        HTML comments, form placeholders and example addresses are not the business's address (QA-040).
+        """
+        soup = BeautifulSoup(NOT_PARSED.sub(" ", html), "html.parser")
         contacts: list[DiscoveredContact] = []
-        seen_emails: set[str] = set()
+        seen: set[str] = set()
 
-        # 1. Parse Schema.org Person JSON-LD
-        for s in soup.find_all("script", type="application/ld+json"):
-            try:
-                data = json.loads(s.string or "{}")
-                items = data.get("@graph", [data]) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-                for item in items:
-                    if isinstance(item, dict) and item.get("@type") in ["Person", "ContactPoint"]:
-                        em = item.get("email")
-                        if em and self._is_valid_email(em):
-                            em_clean = em.lower().strip()
-                            if em_clean not in seen_emails:
-                                seen_emails.add(em_clean)
-                                contacts.append(
-                                    DiscoveredContact(
-                                        email=em_clean,
-                                        full_name=item.get("name"),
-                                        job_title=item.get("jobTitle") or item.get("contactType"),
-                                        phone=item.get("telephone"),
-                                        source_method="schema_org_person",
-                                        source_url=source_url,
-                                        confidence=0.95,
-                                    )
-                                )
-            except Exception:
-                pass
+        def add(raw: Optional[str], method: str, confidence: float, name: Optional[str] = None,
+                excerpt: Optional[str] = None) -> None:
+            email = (raw or "").strip().strip(".").lower()
+            if email in seen or not self._is_valid_email(email) or self._is_placeholder_email(email):
+                return
+            seen.add(email)
+            contacts.append(DiscoveredContact(email=email, full_name=name, source_method=method,
+                                              source_url=source_url, confidence=confidence,
+                                              excerpt=excerpt))
 
-        # 2. Decode Cloudflare Email Protection
-        for cf in soup.find_all(attrs={"data-cfemail": True}):
-            try:
-                encoded = cf["data-cfemail"]
-                decoded = self._decode_cloudflare_email(encoded)
-                if decoded and self._is_valid_email(decoded) and decoded not in seen_emails:
-                    seen_emails.add(decoded)
-                    contacts.append(
-                        DiscoveredContact(
-                            email=decoded,
-                            source_method="website_scrape",
-                            source_url=source_url,
-                            confidence=0.90,
-                        )
-                    )
-            except Exception:
-                pass
+        # 1. Cloudflare Email Protection: data-cfemail elements and /cdn-cgi/l/email-protection#<hex> links.
+        # The decoded address is written into the element, so the excerpt shows what a visitor's browser shows.
+        for element in soup.find_all(attrs={"data-cfemail": True}):
+            decoded = self._decode_cloudflare_email(element["data-cfemail"])
+            if decoded:
+                element.string = decoded
+                add(decoded, "cloudflare_decode", 0.90, excerpt=element_context(element, decoded))
 
-        # 3. Find mailto links
+        # 2. mailto links (a link may list several addresses separated by commas)
         for a in soup.find_all("a", href=True):
             href = a["href"].strip()
-            if href.lower().startswith("mailto:"):
-                raw_email = unquote(href.split(":", 1)[1].split("?")[0].strip().lower())
-                if self._is_valid_email(raw_email) and raw_email not in seen_emails:
-                    seen_emails.add(raw_email)
-                    anchor_text = a.get_text(strip=True)
-                    name = anchor_text if (anchor_text and "@" not in anchor_text and len(anchor_text) < 40) else None
+            if "/cdn-cgi/l/email-protection#" in href:
+                decoded = self._decode_cloudflare_email(href.split("#", 1)[1])
+                if decoded:
+                    add(decoded, "cloudflare_decode", 0.90, excerpt=element_context(a, decoded))
+            elif href.lower().startswith("mailto:"):
+                anchor_text = a.get_text(strip=True)
+                name = anchor_text if (anchor_text and "@" not in anchor_text and len(anchor_text) < 40) else None
+                for part in unquote(href.split(":", 1)[1].split("?")[0]).split(","):
+                    address = part.strip().strip(".").lower()
+                    add(part, "mailto", 0.88, name, excerpt=element_context(a, address) if address else None)
 
-                    contacts.append(
-                        DiscoveredContact(
-                            email=raw_email,
-                            full_name=name,
-                            source_method="website_scrape",
-                            source_url=source_url,
-                            confidence=0.88,
-                        )
-                    )
+        # 3. Visible text only: drop scripts, styles, head, form text and comments first
+        for tag in soup(HIDDEN_TAGS):
+            tag.decompose()
+        for comment in soup.find_all(string=lambda s: isinstance(s, Comment)):
+            comment.extract()
+        text = soup.get_text(" ", strip=True)
+        for match in EMAIL_IN_TEXT.findall(text)[:20]:
+            add(match, "visible_text", 0.85, excerpt=text_window(text, match))
+        # "name [at] domain [dot] com" written out on the page is still the address the business shows
+        for found in OBFUSCATED_IN_TEXT.finditer(text):
+            user, dom, tld = found.groups()
+            add(f"{user}@{dom}.{tld}", "visible_text_obfuscated", 0.85,
+                excerpt=text_window(text, found.group(0)))
 
-        # 4. Obfuscated email syntax (e.g., name [at] domain [dot] com)
-        obfuscated_matches = re.findall(
-            r"([a-zA-Z0-9._%+-]+)\s*\[(?:at|@)\]\s*([a-zA-Z0-9.-]+)\s*\[(?:dot|\.)\]\s*([a-zA-Z]{2,})",
-            html,
-            re.IGNORECASE,
-        )
-        for user, dom, tld in obfuscated_matches:
-            rebuilt = f"{user}@{dom}.{tld}".lower()
-            if self._is_valid_email(rebuilt) and rebuilt not in seen_emails:
-                seen_emails.add(rebuilt)
-                contacts.append(
-                    DiscoveredContact(
-                        email=rebuilt,
-                        source_method="obfuscated_decode",
-                        source_url=source_url,
-                        confidence=0.85,
-                    )
-                )
-
-        # 5. Regex scan for emails in text
-        raw_emails = re.findall(
-            r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b", html
-        )
-        for em in raw_emails[:8]:
-            em_clean = em.lower().strip()
-            if self._is_valid_email(em_clean) and em_clean not in seen_emails:
-                seen_emails.add(em_clean)
-                contacts.append(
-                    DiscoveredContact(
-                        email=em_clean,
-                        source_method="website_scrape",
-                        source_url=source_url,
-                        confidence=0.80,
-                    )
-                )
-
+        # The page text around the address beats the link's block when the visitor can read the address.
+        for contact in contacts:
+            visible = text_window(text, contact.email)
+            if visible:
+                contact.excerpt = visible
         return contacts
 
     @staticmethod
@@ -299,45 +226,6 @@ class ContactDiscoveryEngine:
             return email.lower()
         except Exception:
             return None
-
-    async def _query_hunter_api(self, website_url: str) -> list[DiscoveredContact]:
-        """Query Hunter.io domain search endpoint."""
-        domain = self._extract_domain(website_url)
-        if not domain:
-            return []
-
-        hunter_url = "https://api.hunter.io/v2/domain-search"
-        params = {
-            "domain": domain,
-            "api_key": self.settings.HUNTER_API_KEY,
-            "limit": 5,
-        }
-
-        try:
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                res = await client.get(hunter_url, params=params)
-                if res.status_code == 200:
-                    data = res.json().get("data", {})
-                    emails = data.get("emails", [])
-                    return [
-                        DiscoveredContact(
-                            email=item.get("value", "").lower(),
-                            first_name=item.get("first_name"),
-                            last_name=item.get("last_name"),
-                            job_title=item.get("position"),
-                            linkedin_url=item.get("linkedin"),
-                            phone=item.get("phone_number"),
-                            source_method="hunter_api",
-                            source_url=f"https://hunter.io/search/{domain}",
-                            confidence=0.92,
-                        )
-                        for item in emails
-                        if item.get("value")
-                    ]
-        except Exception as e:
-            logger.warning("hunter_api_failed", error=str(e))
-
-        return []
 
     @staticmethod
     def _extract_domain(url: str) -> Optional[str]:
@@ -353,7 +241,14 @@ class ContactDiscoveryEngine:
 
     @staticmethod
     def _is_valid_email(email: str) -> bool:
-        if not email or "@" not in email:
+        if not email or "@" not in email or len(email) > 254:
             return False
         disallowed = (".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif", ".js", ".css", ".woff", ".ttf")
-        return not email.endswith(disallowed)
+        return not email.endswith(disallowed) and EMAIL_SYNTAX.fullmatch(email) is not None
+
+    @staticmethod
+    def _is_placeholder_email(email: str) -> bool:
+        """Example / template addresses (`you@example.com`) and analytics keys (`…@o123.ingest.sentry.io`)."""
+        local, _, domain = email.partition("@")
+        return local in PLACEHOLDER_LOCAL_PARTS or any(
+            domain == d or domain.endswith("." + d) for d in PLACEHOLDER_DOMAINS)

@@ -14,7 +14,7 @@ NOW = datetime(2026, 11, 8, 12, 0, tzinfo=timezone.utc)
 
 
 def facts(**kw):
-    base = dict(name="Smile Dental", categories=["Dental Clinic"], phone="+91 98290 11111",
+    base = dict(name="Smile Dental", categories=["Dental Clinic"], phone="+91 90000 00025",
                 email=None, social_platforms=[], raw_records=[])
     base.update(kw)
     return Facts(**base)
@@ -44,6 +44,14 @@ def test_atm_and_vacant_are_skipped():
     assert skip_reason(facts(raw_records=[{"tags": {"shop": "vacant"}}]))
     assert skip_reason(facts(raw_records=[{"tags": {"disused:shop": "bakery"}}]))
     assert skip_reason(facts(raw_records=[{"basic_category": "bank_or_credit_union"}]))
+
+
+def test_coaching_and_preschool_are_prospects_schools_are_skipped():
+    """QA-038: 'school' as a substring skipped specialty_school (coaching classes) and preschool."""
+    for category in ("specialty_school", "preschool", "tutoring_service", "educational_service"):
+        assert skip_reason(facts(raw_records=[{"basic_category": category}])) is None, category
+    for category in ("high_school", "elementary_school", "middle_school", "college_university"):
+        assert skip_reason(facts(raw_records=[{"basic_category": category}])), category
 
 
 def test_403_means_site_exists_not_down():

@@ -45,6 +45,31 @@ from backend.app.models.campaign import (
     ReplyIntent,
 )
 from backend.app.models.lead_radar import LeadRadarEvaluation
+from backend.app.models.eligibility import (
+    EmailCapture,
+    EmailEligibility,
+    EmailVerification,
+    SocialConfirmation,
+)
+from backend.app.models.sending import (
+    DeliveryEvent,
+    EmailSequence,
+    Mailbox,
+    PauseFlag,
+    RampSetting,
+    SendRecord,
+    SuppressionMirror,
+)
+from backend.app.models.outreach_batch import OutreachBatch, OutreachBatchLead
+from backend.app.models.replies import (
+    BriefRun,
+    ImapFolderState,
+    InboundMessage,
+    MailboxReconcile,
+    OpportunitySnapshot,
+    ReplyDraft,
+    ReplySuppression,
+)
 
 __all__ = [
     "Source",
@@ -81,4 +106,24 @@ __all__ = [
     "ReplyIntent",
     "EventType",
     "LeadRadarEvaluation",
+    "EmailCapture",
+    "EmailEligibility",
+    "EmailVerification",
+    "SocialConfirmation",
+    "Mailbox",
+    "EmailSequence",
+    "SendRecord",
+    "PauseFlag",
+    "RampSetting",
+    "DeliveryEvent",
+    "SuppressionMirror",
+    "OutreachBatch",
+    "OutreachBatchLead",
+    "ImapFolderState",
+    "MailboxReconcile",
+    "InboundMessage",
+    "ReplyDraft",
+    "ReplySuppression",
+    "OpportunitySnapshot",
+    "BriefRun",
 ]

@@ -3,13 +3,38 @@
  * Communicates with FastAPI backend via Vite proxy (/api and /health)
  */
 
+// FastAPI sends `detail` as a string for HTTP errors but as a list of {loc, msg} for 422
+// validation errors. Passing that list to `new Error()` showed "[object Object]" in the UI.
+function errorMessage(body, fallback) {
+  const detail = body ? (body.detail ?? body.message) : undefined
+  if (typeof detail === 'string' && detail) return detail
+  if (Array.isArray(detail) && detail.length) {
+    return detail
+      .map((e) => {
+        const field = Array.isArray(e?.loc) ? e.loc.filter((p) => !['body', 'query', 'path'].includes(p)).join('.') : ''
+        const msg = e?.msg || 'Invalid value'
+        return field ? `${field}: ${msg}` : msg
+      })
+      .join('; ')
+  }
+  return fallback
+}
+
+// Every API route needs the owner's session (backend/app/auth.py). A 401 means the session ended or never began:
+// App listens for this event and shows the sign-in screen.
+async function apiFetch(endpoint, options) {
+  const res = await fetch(endpoint, options)
+  if (res.status === 401 && endpoint !== '/api/v1/auth/login') window.dispatchEvent(new Event('sb:signed-out'))
+  return res
+}
+
 async function request(endpoint, options = {}) {
   const headers = {
     'Content-Type': 'application/json',
     ...(options.headers || {}),
   }
 
-  const res = await fetch(endpoint, {
+  const res = await apiFetch(endpoint, {
     ...options,
     headers,
   })
@@ -17,9 +42,10 @@ async function request(endpoint, options = {}) {
   if (!res.ok) {
     let errorDetail = `Request failed (${res.status})`
     try {
-      const err = await res.json()
-      errorDetail = err.detail || err.message || errorDetail
-    } catch (_) {}
+      errorDetail = errorMessage(await res.json(), errorDetail)
+    } catch {
+      // Body was not JSON (e.g. proxy error page): keep the status-code message.
+    }
     throw new Error(errorDetail)
   }
 
@@ -27,6 +53,25 @@ async function request(endpoint, options = {}) {
 }
 
 export const api = {
+  // India places (backend/app/api/v1/places.py). Filters: state, city, category, needs_website, has_email, has_whatsapp, q;
+  // sort: id | score | state_rank. leaderboard: states ranked by hot leads.
+  places: {
+    summary: async () => request('/api/v1/places/summary'),
+    facets: async (params = {}) => request(`/api/v1/places/facets?${qs(params)}`),
+    list: async (params = {}) => request(`/api/v1/places?${qs(params)}`),
+    leaderboard: async () => request('/api/v1/places/leaderboard'),
+    hot: async (params = {}) => request(`/api/v1/places/hot?${qs(params)}`),
+    get: async (id) => request(`/api/v1/places/${id}`),
+    exportUrl: (params = {}) => `/api/v1/places/export?${qs(params)}`,
+  },
+  auth: {
+    me: async () => request('/api/v1/auth/me'),
+    login: async (username, password) => request('/api/v1/auth/login', {
+      method: 'POST', body: JSON.stringify({ username, password }),
+    }),
+    logout: async () => request('/api/v1/auth/logout', { method: 'POST' }),
+  },
+
   health: async () => {
     const res = await fetch('/health')
     if (!res.ok) throw new Error('Backend offline')
@@ -85,7 +130,7 @@ export const api = {
       if (countryCode) formData.append('country_code', countryCode)
       formData.append('delimiter', delimiter)
 
-      const res = await fetch('/api/v1/discovery/import-csv', {
+      const res = await apiFetch('/api/v1/discovery/import-csv', {
         method: 'POST',
         body: formData,
       })
@@ -93,9 +138,10 @@ export const api = {
       if (!res.ok) {
         let errorDetail = `Upload failed (${res.status})`
         try {
-          const err = await res.json()
-          errorDetail = err.detail || err.message || errorDetail
-        } catch (_) {}
+          errorDetail = errorMessage(await res.json(), errorDetail)
+        } catch {
+          // Body was not JSON: keep the status-code message.
+        }
         throw new Error(errorDetail)
       }
 
@@ -263,6 +309,38 @@ export const api = {
     label: async (id, body) => request(`/api/v1/intelligence/business/${id}/label`, { method: 'POST', body: JSON.stringify(body) }),
     contactLog: async (id, body) => request(`/api/v1/intelligence/business/${id}/contact-log`, { method: 'POST', body: JSON.stringify(body) }),
   },
+
+  // Email engine v2 (E1-E3): eligibility, founder checks, sending state, the batch screen
+  outreach: {
+    allowance: async (date) => request(`/api/v1/outreach/batches/allowance?${qs({ date })}`),
+    candidates: async (params = {}) => request(`/api/v1/outreach/batches/candidates?${qs(params)}`),
+    batches: async () => request('/api/v1/outreach/batches?limit=10'),
+    batch: async (id) => request(`/api/v1/outreach/batches/${id}`),
+    createBatch: async (body) => requestDetailed('/api/v1/outreach/batches', { method: 'POST', body: JSON.stringify(body) }),
+    continueWriting: async (id) => requestDetailed(`/api/v1/outreach/batches/${id}/write`, { method: 'POST' }),
+    approve: async (id, body) => requestDetailed(`/api/v1/outreach/batches/${id}/approve`, { method: 'POST', body: JSON.stringify(body) }),
+    reject: async (id, body) => requestDetailed(`/api/v1/outreach/batches/${id}/reject`, { method: 'POST', body: JSON.stringify(body) }),
+    pendingConfirmations: async () => request('/api/v1/outreach/confirmations/pending?limit=50'),
+    confirm: async (body) => request('/api/v1/outreach/confirmations', { method: 'POST', body: JSON.stringify(body) }),
+    clearPause: async (body) => requestDetailed('/api/v1/outreach/pauses', { method: 'POST', body: JSON.stringify(body) }),
+  },
+}
+
+// Like request(), but a refusal keeps its structured detail ({code, message, refused, ...}) on the Error, so the
+// batch screen can show the server's own message and mark the refused rows (E3: the 11th lead on a 10-a-day day).
+async function requestDetailed(endpoint, options = {}) {
+  const res = await apiFetch(endpoint, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } })
+  let body = null
+  try { body = await res.json() } catch { body = null }
+  if (!res.ok) {
+    const detail = body ? body.detail : undefined
+    const structured = detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.message === 'string'
+    const error = new Error(structured ? detail.message : errorMessage(body, `Request failed (${res.status})`))
+    error.status = res.status
+    error.detail = detail
+    throw error
+  }
+  return body
 }
 
 // Query string from an object, skipping empty values.

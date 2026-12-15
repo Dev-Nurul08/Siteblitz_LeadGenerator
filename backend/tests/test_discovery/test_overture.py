@@ -18,7 +18,7 @@ ROW = {
     "taxonomy_primary": "cafe",
     "websites": ["https://instagram.com/thesookun"],
     "socials": ["https://www.facebook.com/107499394415056"],
-    "phones": ["+919166111587"],
+    "phones": ["+919000000006"],
     "emails": None,
     "addresses": [{"freeform": "Lake Rd", "locality": "Udaipur", "postcode": "313001",
                    "region": "RJ", "country": "IN"}],
@@ -47,7 +47,7 @@ def test_row_with_only_social_links_has_no_own_website():
         "instagram": "https://instagram.com/thesookun",
         "facebook": "https://www.facebook.com/107499394415056",
     }
-    assert biz.phone == "+919166111587"
+    assert biz.phone == "+919000000006"
     assert biz.city == "Udaipur" and biz.country_code == "IN"
     assert biz.source_external_id == "overture:08f3d0a2-0001"
     assert biz.categories == ["cafe"]

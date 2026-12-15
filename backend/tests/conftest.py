@@ -2,7 +2,13 @@
 Test configuration and fixtures for Phase 1 tests.
 """
 
+import os
+
 import pytest
+
+# The API tests import the module-level app; the dashboard sign-in (AUTH_REQUIRED, on by default) would answer 401
+# to all of them. The sign-in itself is tested with its own apps in test_auth/. Set before any app import.
+os.environ["AUTH_REQUIRED"] = "false"
 
 
 @pytest.fixture
