@@ -46,3 +46,8 @@
 - Hot leads (`backend/app/places_hot.py`, `scripts/hot_leads_fetch.py`, docs/DASHBOARD.md "Hot leads"): the hourly places
   refresh holds the places DB write lock for many minutes, so any other writer must retry (`while_locked`), and the hot
   list scan (6-27 min) runs at most every 6 h. Overture has no ratings / reviews / hours: never fill them in.
+- Team sync (12 Dec 2026, branch `sync/team-1212`): the leads service (`backend/leads_service/`, port 8731, read-only, bearer
+  `LEADS_SYNC_KEY` from `%LOCALAPPDATA%\SiteBlitzLeadGen\leads-sync.env`), `scripts/push_hot.py` (dry-run unless `--send`;
+  refuses to send if the website's suppression list cannot be asked) and `data/index-export/` are documented in
+  `docs/LEADS-API.md` and `docs/DATA-INVENTORY.md`. Never print the key; never `LIKE '%x%'`; phones in reports show the last 4 digits.
+  Python on this PC starts slowly while the disk is busy (a pytest run of the service tests takes 2-4 min): run it once, not in a loop.

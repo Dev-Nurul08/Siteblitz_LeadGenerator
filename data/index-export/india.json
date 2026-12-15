@@ -1,0 +1,50 @@
+{
+ "generatedAt": "2026-12-12T09:02:50Z",
+ "source": "Overture Maps Places 2026-10-21.0",
+ "licence": "Overture Maps Foundation, CDLA-Permissive-2.0",
+ "scope": "businesses with an Indian mobile number in the Overture export (not all of India's businesses)",
+ "method": "METHOD.md",
+ "containsNames": false,
+ "containsPhoneNumbers": false,
+ "kind": "india",
+ "item": {
+  "country": "India",
+  "businessesListed": 2598248,
+  "noWebsiteListed": {
+   "n": 1449024,
+   "d": 2598248,
+   "pct": 55.8,
+   "asOf": "2026-10-21 (Overture release)"
+  },
+  "socialPageOnly": {
+   "n": 1430550,
+   "d": 2598248,
+   "pct": 55.1,
+   "asOf": "2026-10-21 (Overture release)"
+  },
+  "websiteIsSocialPage": {
+   "n": 476,
+   "d": 1149224,
+   "pct": 0.0,
+   "asOf": "2026-12-03 to 2026-12-04"
+  },
+  "checkedSitesDead": {
+   "n": 325017,
+   "d": 932344,
+   "pct": 34.9,
+   "asOf": "2026-12-03 to 2026-12-04"
+  },
+  "https": {
+   "n": 499669,
+   "d": 590019,
+   "pct": 84.7,
+   "asOf": "2026-12-03 to 2026-12-04"
+  },
+  "mobileFriendlyHint": {
+   "n": 505197,
+   "d": 545987,
+   "pct": 92.5,
+   "asOf": "2026-12-03 to 2026-12-04"
+  }
+ }
+}

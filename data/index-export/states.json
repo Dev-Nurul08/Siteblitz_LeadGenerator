@@ -1,0 +1,1455 @@
+{
+ "generatedAt": "2026-12-12T09:02:50Z",
+ "source": "Overture Maps Places 2026-10-21.0",
+ "licence": "Overture Maps Foundation, CDLA-Permissive-2.0",
+ "scope": "businesses with an Indian mobile number in the Overture export (not all of India's businesses)",
+ "method": "METHOD.md",
+ "containsNames": false,
+ "containsPhoneNumbers": false,
+ "kind": "state",
+ "minBusinesses": 1,
+ "count": 36,
+ "items": [
+  {
+   "state": "Maharashtra",
+   "businessesListed": 363480,
+   "noWebsiteListed": {
+    "n": 199896,
+    "d": 363480,
+    "pct": 55.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 197161,
+    "d": 363480,
+    "pct": 54.2,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 63,
+    "d": 163584,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 47225,
+    "d": 134937,
+    "pct": 35.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 71732,
+    "d": 84962,
+    "pct": 84.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 72728,
+    "d": 78640,
+    "pct": 92.5,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Uttar Pradesh",
+   "businessesListed": 255480,
+   "noWebsiteListed": {
+    "n": 143747,
+    "d": 255480,
+    "pct": 56.3,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 142142,
+    "d": 255480,
+    "pct": 55.6,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 28,
+    "d": 111733,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 31483,
+    "d": 85800,
+    "pct": 36.7,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 44395,
+    "d": 52341,
+    "pct": 84.8,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 44998,
+    "d": 48586,
+    "pct": 92.6,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Gujarat",
+   "businessesListed": 202488,
+   "noWebsiteListed": {
+    "n": 114590,
+    "d": 202488,
+    "pct": 56.6,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 113372,
+    "d": 202488,
+    "pct": 56.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 37,
+    "d": 87898,
+    "pct": 0.0,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 22550,
+    "d": 74671,
+    "pct": 30.2,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 41615,
+    "d": 49563,
+    "pct": 84.0,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 42748,
+    "d": 46075,
+    "pct": 92.8,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Tamil Nadu",
+   "businessesListed": 193763,
+   "noWebsiteListed": {
+    "n": 100590,
+    "d": 193763,
+    "pct": 51.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 98938,
+    "d": 193763,
+    "pct": 51.1,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 19,
+    "d": 93173,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 25655,
+    "d": 76659,
+    "pct": 33.5,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 42043,
+    "d": 50192,
+    "pct": 83.8,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 43362,
+    "d": 46690,
+    "pct": 92.9,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "West Bengal",
+   "businessesListed": 172417,
+   "noWebsiteListed": {
+    "n": 107732,
+    "d": 172417,
+    "pct": 62.5,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 106667,
+    "d": 172417,
+    "pct": 61.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 40,
+    "d": 64685,
+    "pct": 0.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 18369,
+    "d": 52122,
+    "pct": 35.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 28049,
+    "d": 32893,
+    "pct": 85.3,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 28396,
+    "d": 30639,
+    "pct": 92.7,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Karnataka",
+   "businessesListed": 170913,
+   "noWebsiteListed": {
+    "n": 83488,
+    "d": 170913,
+    "pct": 48.8,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 82043,
+    "d": 170913,
+    "pct": 48.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 34,
+    "d": 87425,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 23598,
+    "d": 72178,
+    "pct": 32.7,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 41073,
+    "d": 47702,
+    "pct": 86.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 41033,
+    "d": 43966,
+    "pct": 93.3,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Delhi",
+   "businessesListed": 132906,
+   "noWebsiteListed": {
+    "n": 62140,
+    "d": 132906,
+    "pct": 46.8,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 61014,
+    "d": 132906,
+    "pct": 45.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 34,
+    "d": 70766,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 20450,
+    "d": 63045,
+    "pct": 32.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 34341,
+    "d": 40115,
+    "pct": 85.6,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 34380,
+    "d": 37168,
+    "pct": 92.5,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Rajasthan",
+   "businessesListed": 127180,
+   "noWebsiteListed": {
+    "n": 74929,
+    "d": 127180,
+    "pct": 58.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 74099,
+    "d": 127180,
+    "pct": 58.3,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 19,
+    "d": 52251,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 15792,
+    "d": 40933,
+    "pct": 38.6,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 20152,
+    "d": 24136,
+    "pct": 83.5,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 20458,
+    "d": 22307,
+    "pct": 91.7,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Kerala",
+   "businessesListed": 124457,
+   "noWebsiteListed": {
+    "n": 65993,
+    "d": 124457,
+    "pct": 53.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 65249,
+    "d": 124457,
+    "pct": 52.4,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 24,
+    "d": 58464,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 17323,
+    "d": 50673,
+    "pct": 34.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 27066,
+    "d": 32528,
+    "pct": 83.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 28099,
+    "d": 30239,
+    "pct": 92.9,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Haryana",
+   "businessesListed": 110054,
+   "noWebsiteListed": {
+    "n": 59344,
+    "d": 110054,
+    "pct": 53.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 58562,
+    "d": 110054,
+    "pct": 53.2,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 20,
+    "d": 50710,
+    "pct": 0.0,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 14048,
+    "d": 41773,
+    "pct": 33.6,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 23375,
+    "d": 27105,
+    "pct": 86.2,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 23218,
+    "d": 25099,
+    "pct": 92.5,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Punjab",
+   "businessesListed": 107413,
+   "noWebsiteListed": {
+    "n": 66037,
+    "d": 107413,
+    "pct": 61.5,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 64557,
+    "d": 107413,
+    "pct": 60.1,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 29,
+    "d": 41376,
+    "pct": 0.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 12220,
+    "d": 33450,
+    "pct": 36.5,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 17189,
+    "d": 20623,
+    "pct": 83.3,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 17300,
+    "d": 19015,
+    "pct": 91.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Telangana",
+   "businessesListed": 102620,
+   "noWebsiteListed": {
+    "n": 52456,
+    "d": 102620,
+    "pct": 51.1,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 51535,
+    "d": 102620,
+    "pct": 50.2,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 20,
+    "d": 50164,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 12769,
+    "d": 39522,
+    "pct": 32.3,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 22748,
+    "d": 26357,
+    "pct": 86.3,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 22684,
+    "d": 24439,
+    "pct": 92.8,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Madhya Pradesh",
+   "businessesListed": 97636,
+   "noWebsiteListed": {
+    "n": 59102,
+    "d": 97636,
+    "pct": 60.5,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 58528,
+    "d": 97636,
+    "pct": 59.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 17,
+    "d": 38534,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 10698,
+    "d": 27851,
+    "pct": 38.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 13948,
+    "d": 16602,
+    "pct": 84.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 14213,
+    "d": 15414,
+    "pct": 92.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Bihar",
+   "businessesListed": 71134,
+   "noWebsiteListed": {
+    "n": 42517,
+    "d": 71134,
+    "pct": 59.8,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 42080,
+    "d": 71134,
+    "pct": 59.2,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 9,
+    "d": 28617,
+    "pct": 0.0,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 8470,
+    "d": 20809,
+    "pct": 40.7,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 10361,
+    "d": 12205,
+    "pct": 84.9,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 10334,
+    "d": 11192,
+    "pct": 92.3,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Andhra Pradesh",
+   "businessesListed": 56547,
+   "noWebsiteListed": {
+    "n": 31502,
+    "d": 56547,
+    "pct": 55.7,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 31058,
+    "d": 56547,
+    "pct": 54.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 10,
+    "d": 25045,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 6810,
+    "d": 19964,
+    "pct": 34.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 11537,
+    "d": 13194,
+    "pct": 87.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 11238,
+    "d": 12017,
+    "pct": 93.5,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Odisha",
+   "businessesListed": 37802,
+   "noWebsiteListed": {
+    "n": 20775,
+    "d": 37802,
+    "pct": 55.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 20591,
+    "d": 37802,
+    "pct": 54.5,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 5,
+    "d": 17027,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 4375,
+    "d": 12068,
+    "pct": 36.3,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 6405,
+    "d": 7594,
+    "pct": 84.3,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 6513,
+    "d": 7056,
+    "pct": 92.3,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Uttarakhand",
+   "businessesListed": 36938,
+   "noWebsiteListed": {
+    "n": 20199,
+    "d": 36938,
+    "pct": 54.7,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 19931,
+    "d": 36938,
+    "pct": 54.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 11,
+    "d": 16739,
+    "pct": 0.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 5154,
+    "d": 13471,
+    "pct": 38.3,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 7053,
+    "d": 8280,
+    "pct": 85.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 7090,
+    "d": 7642,
+    "pct": 92.8,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Assam",
+   "businessesListed": 34674,
+   "noWebsiteListed": {
+    "n": 22896,
+    "d": 34674,
+    "pct": 66.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 22768,
+    "d": 34674,
+    "pct": 65.7,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 8,
+    "d": 11778,
+    "pct": 0.1,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 3370,
+    "d": 9118,
+    "pct": 37.0,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 4914,
+    "d": 5624,
+    "pct": 87.4,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 4816,
+    "d": 5152,
+    "pct": 93.5,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Jharkhand",
+   "businessesListed": 32421,
+   "noWebsiteListed": {
+    "n": 19046,
+    "d": 32421,
+    "pct": 58.7,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 18875,
+    "d": 32421,
+    "pct": 58.2,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 11,
+    "d": 13375,
+    "pct": 0.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 3630,
+    "d": 9333,
+    "pct": 38.9,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 4714,
+    "d": 5577,
+    "pct": 84.5,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 4750,
+    "d": 5155,
+    "pct": 92.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Chhattisgarh",
+   "businessesListed": 28054,
+   "noWebsiteListed": {
+    "n": 16244,
+    "d": 28054,
+    "pct": 57.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 16074,
+    "d": 28054,
+    "pct": 57.3,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 4,
+    "d": 11810,
+    "pct": 0.0,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 3166,
+    "d": 8589,
+    "pct": 36.9,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 4483,
+    "d": 5377,
+    "pct": 83.4,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 4499,
+    "d": 4870,
+    "pct": 92.4,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Himachal Pradesh",
+   "businessesListed": 19557,
+   "noWebsiteListed": {
+    "n": 10687,
+    "d": 19557,
+    "pct": 54.6,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 10565,
+    "d": 19557,
+    "pct": 54.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 4,
+    "d": 8870,
+    "pct": 0.0,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 2872,
+    "d": 6917,
+    "pct": 41.5,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 3407,
+    "d": 4012,
+    "pct": 84.9,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 3343,
+    "d": 3661,
+    "pct": 91.3,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Jammu and Kashmir",
+   "businessesListed": 18501,
+   "noWebsiteListed": {
+    "n": 11198,
+    "d": 18501,
+    "pct": 60.5,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 11118,
+    "d": 18501,
+    "pct": 60.1,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 6,
+    "d": 7303,
+    "pct": 0.1,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 2336,
+    "d": 5714,
+    "pct": 40.9,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 2730,
+    "d": 3301,
+    "pct": 82.7,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 2738,
+    "d": 3030,
+    "pct": 90.4,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Goa",
+   "businessesListed": 15222,
+   "noWebsiteListed": {
+    "n": 8011,
+    "d": 15222,
+    "pct": 52.6,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 7878,
+    "d": 15222,
+    "pct": 51.8,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 5,
+    "d": 7211,
+    "pct": 0.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 2225,
+    "d": 6226,
+    "pct": 35.7,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 3416,
+    "d": 4028,
+    "pct": 84.8,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 3347,
+    "d": 3660,
+    "pct": 91.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Puducherry",
+   "businessesListed": 4815,
+   "noWebsiteListed": {
+    "n": 2542,
+    "d": 4815,
+    "pct": 52.8,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 2495,
+    "d": 4815,
+    "pct": 51.8,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 2273,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 754,
+    "d": 1823,
+    "pct": 41.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 885,
+    "d": 1054,
+    "pct": 84.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 905,
+    "d": 977,
+    "pct": 92.6,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Tripura",
+   "businessesListed": 4333,
+   "noWebsiteListed": {
+    "n": 2899,
+    "d": 4333,
+    "pct": 66.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 2889,
+    "d": 4333,
+    "pct": 66.7,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 1,
+    "d": 1434,
+    "pct": 0.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 386,
+    "d": 946,
+    "pct": 40.8,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 475,
+    "d": 548,
+    "pct": 86.7,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 451,
+    "d": 487,
+    "pct": 92.6,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Manipur",
+   "businessesListed": 3568,
+   "noWebsiteListed": {
+    "n": 2351,
+    "d": 3568,
+    "pct": 65.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 2341,
+    "d": 3568,
+    "pct": 65.6,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 2,
+    "d": 1217,
+    "pct": 0.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 343,
+    "d": 829,
+    "pct": 41.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 394,
+    "d": 469,
+    "pct": 84.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 387,
+    "d": 433,
+    "pct": 89.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Sikkim",
+   "businessesListed": 3004,
+   "noWebsiteListed": {
+    "n": 1656,
+    "d": 3004,
+    "pct": 55.1,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 1642,
+    "d": 3004,
+    "pct": 54.7,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 1,
+    "d": 1348,
+    "pct": 0.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 535,
+    "d": 1138,
+    "pct": 47.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 506,
+    "d": 601,
+    "pct": 84.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 499,
+    "d": 542,
+    "pct": 92.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Meghalaya",
+   "businessesListed": 1992,
+   "noWebsiteListed": {
+    "n": 1145,
+    "d": 1992,
+    "pct": 57.5,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 1135,
+    "d": 1992,
+    "pct": 57.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 847,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 185,
+    "d": 518,
+    "pct": 35.7,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 298,
+    "d": 338,
+    "pct": 88.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 284,
+    "d": 303,
+    "pct": 93.7,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Arunachal Pradesh",
+   "businessesListed": 1491,
+   "noWebsiteListed": {
+    "n": 851,
+    "d": 1491,
+    "pct": 57.1,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 846,
+    "d": 1491,
+    "pct": 56.7,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 640,
+    "pct": 0.0,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 141,
+    "d": 398,
+    "pct": 35.4,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 235,
+    "d": 263,
+    "pct": 89.4,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 225,
+    "d": 242,
+    "pct": 93.0,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Dadra and Nagar Haveli and Daman and Diu",
+   "businessesListed": 1421,
+   "noWebsiteListed": {
+    "n": 886,
+    "d": 1421,
+    "pct": 62.4,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 876,
+    "d": 1421,
+    "pct": 61.6,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 535,
+    "pct": 0.0,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 152,
+    "d": 438,
+    "pct": 34.7,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 222,
+    "d": 276,
+    "pct": 80.4,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 233,
+    "d": 258,
+    "pct": 90.3,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Nagaland",
+   "businessesListed": 1352,
+   "noWebsiteListed": {
+    "n": 721,
+    "d": 1352,
+    "pct": 53.3,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 716,
+    "d": 1352,
+    "pct": 53.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 631,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 112,
+    "d": 326,
+    "pct": 34.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 187,
+    "d": 212,
+    "pct": 88.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 178,
+    "d": 200,
+    "pct": 89.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Mizoram",
+   "businessesListed": 1182,
+   "noWebsiteListed": {
+    "n": 798,
+    "d": 1182,
+    "pct": 67.5,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 785,
+    "d": 1182,
+    "pct": 66.4,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 384,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 71,
+    "d": 191,
+    "pct": 37.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 111,
+    "d": 121,
+    "pct": 91.7,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 104,
+    "d": 112,
+    "pct": 92.9,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Andaman and Nicobar Islands",
+   "businessesListed": 1014,
+   "noWebsiteListed": {
+    "n": 351,
+    "d": 1014,
+    "pct": 34.6,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 348,
+    "d": 1014,
+    "pct": 34.3,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 663,
+    "pct": 0.0,
+    "asOf": "2026-12-03"
+   },
+   "checkedSitesDead": {
+    "n": 228,
+    "d": 638,
+    "pct": 35.7,
+    "asOf": "2026-12-03"
+   },
+   "https": {
+    "n": 361,
+    "d": 415,
+    "pct": 87.0,
+    "asOf": "2026-12-03"
+   },
+   "mobileFriendlyHint": {
+    "n": 353,
+    "d": 381,
+    "pct": 92.7,
+    "asOf": "2026-12-03"
+   }
+  },
+  {
+   "state": "Ladakh",
+   "businessesListed": 942,
+   "noWebsiteListed": {
+    "n": 393,
+    "d": 942,
+    "pct": 41.7,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 388,
+    "d": 942,
+    "pct": 41.2,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 549,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 241,
+    "d": 491,
+    "pct": 49.1,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 196,
+    "d": 254,
+    "pct": 77.2,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 202,
+    "d": 226,
+    "pct": 89.4,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Chandigarh",
+   "businessesListed": 225,
+   "noWebsiteListed": {
+    "n": 11,
+    "d": 225,
+    "pct": 4.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 2,
+    "d": 225,
+    "pct": 0.9,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 214,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 27,
+    "d": 173,
+    "pct": 15.6,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 128,
+    "d": 143,
+    "pct": 89.5,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 123,
+    "d": 134,
+    "pct": 91.8,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  },
+  {
+   "state": "Lakshadweep",
+   "businessesListed": 8,
+   "noWebsiteListed": {
+    "n": 2,
+    "d": 8,
+    "pct": 25.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "socialPageOnly": {
+    "n": 2,
+    "d": 8,
+    "pct": 25.0,
+    "asOf": "2026-10-21 (Overture release)"
+   },
+   "websiteIsSocialPage": {
+    "n": 0,
+    "d": 6,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "checkedSitesDead": {
+    "n": 0,
+    "d": 2,
+    "pct": 0.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "https": {
+    "n": 2,
+    "d": 2,
+    "pct": 100.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   },
+   "mobileFriendlyHint": {
+    "n": 1,
+    "d": 2,
+    "pct": 50.0,
+    "asOf": "2026-12-03 to 2026-12-04"
+   }
+  }
+ ],
+ "businessesWithoutAStateName": 61244
+}
