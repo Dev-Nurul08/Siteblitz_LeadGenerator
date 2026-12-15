@@ -26,6 +26,7 @@ import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
@@ -131,6 +132,9 @@ def load_records(con: sqlite3.Connection) -> list[rules.Record]:
         if not rec.city and data.get("city"):
             rec.city = str(data["city"]).strip()
     for rec in recs.values():
+        # An e-mail written in a website / social field is an e-mail of the business, not a link.
+        rec.emails += [u for u in rec.links if rules.looks_like_email(u)]
+        rec.links = [u for u in rec.links if not rules.looks_like_email(u)]
         rec.phones = list(dict.fromkeys(rec.phones))
         rec.emails = list(dict.fromkeys(rec.emails))
         rec.links = list(dict.fromkeys(rec.links))
@@ -401,7 +405,7 @@ def main(argv=None) -> int:
               f"(line numbers {dnc.bad_lines[:10]}) - fix them first; nothing written", file=sys.stderr)
         return 2
 
-    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
+    con = sqlite3.connect(f"file:{quote(db.as_posix(), safe='/:')}?mode=ro", uri=True)
     try:
         if args.write_table and not has_table(con, "business_contact_groups"):
             print("business_contact_groups is missing: run `alembic upgrade 005_contact_groups` first - nothing written",
@@ -421,15 +425,16 @@ def main(argv=None) -> int:
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     (out / "counts.json").write_text(json.dumps(counts, indent=2), encoding="utf-8")
     (out / "COUNTS.md").write_text(counts_markdown(counts, db, generated), encoding="utf-8")
-    table_rows = write_table(db, businesses, personal) if args.write_table else None
+    mismatch = counts["groups_sum"] != counts["unique_businesses"] or csv_rows != counts["unique_businesses"]
+    table_rows = write_table(db, businesses, personal) if args.write_table and not mismatch else None
 
     print(f"records {counts['records_read']}  personal set aside {counts['personal_data_set_aside']}  "
           f"merged {counts['duplicate_records_merged']}  unique {counts['unique_businesses']}")
     print("groups " + "  ".join(f"{k}:{v}" for k, v in counts["groups"].items())
           + f"  sum {counts['groups_sum']}  csv rows {csv_rows}"
           + (f"  table rows {table_rows}" if table_rows is not None else ""))
-    if counts["groups_sum"] != counts["unique_businesses"] or csv_rows != counts["unique_businesses"]:
-        print("MISMATCH: groups or CSV rows differ from unique businesses", file=sys.stderr)
+    if mismatch:
+        print("MISMATCH: groups or CSV rows differ from unique businesses - table not written", file=sys.stderr)
         return 1
     return 0
 

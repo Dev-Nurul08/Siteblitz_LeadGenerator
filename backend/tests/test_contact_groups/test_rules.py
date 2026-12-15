@@ -281,3 +281,63 @@ def test_groups_sum_to_unique_businesses():
     assert sorted(groups) == [Group.NONE, Group.PHONE_ONLY, Group.EMAIL_ONLY, Group.PHONE_AND_EMAIL,
                               Group.SOCIAL_OTHER_ONLY]
     assert len(businesses) + sum(len(b.members) - 1 for b in businesses) + len(personal) == len(records)
+
+
+# ─── review findings (fresh-eyes review, 15 Dec) ─────────────────────────────
+
+
+def test_non_ascii_digits_are_read_as_digits_and_hit_dnc():
+    devanagari = num(5).translate({ord(str(d)): chr(0x0966 + d) for d in range(10)})
+    value = rules.check_phone(devanagari)
+    assert value.key == rules.check_phone(num(5)).key and value.display.isascii()
+    dnc = rules.DoNotContact.parse(num(5) + "\n")
+    assert one([rec(1, "Sweet Home", phones=[devanagari])], rules.Facts(dnc=dnc)).dnc
+    assert rules.check_phone("+91 ٧٦٠١٢ ٤٨٢٥١").problem == rules.P_FORMAT     # other scripts: not guessed
+
+
+def test_email_in_a_link_field_is_never_a_link():
+    assert rules.check_link("bad@dnc.test") is None and rules.check_link("mailto:bad@dnc.test") is None
+    assert rules.check_link("https://youtube.com/@sweethome").kind == "social"   # @ in a path is fine
+    dnc = rules.DoNotContact.parse("bad@dnc.test\n")
+    ub = one([rec(1, "Sweet Home", phones=[num(1)], links=["mailto:bad@dnc.test"])], rules.Facts(dnc=dnc))
+    assert ub.dnc and ub.other_links == [] and ub.group == Group.NONE
+
+
+def test_wrapped_or_dotted_dnc_values_still_hit_dnc():
+    dnc = rules.DoNotContact.parse("bad@dnc.test\nblocked.test\n+44 20 7946 0958\n")
+    for emails, links, phones in [(["<bad@dnc.test>"], [], []), (["bad@dnc.test."], [], []),
+                                  ([], ["https://blocked.test./contact"], []), ([], [], ["+44 (0)20 7946 0958"])]:
+        ub = one([rec(1, "Sweet Home", phones=[num(1), *phones], emails=emails, links=links)], rules.Facts(dnc=dnc))
+        assert ub.dnc and ub.unusable_emails == [] and ub.phones == [], (emails, links, phones)
+
+
+def test_suppressed_address_is_not_exported_even_when_invalid():
+    facts = rules.Facts(suppressed_emails={"noreply@sweethome.test"})
+    ub = one([rec(1, "Sweet Home", phones=[num(1)], emails=["noreply@sweethome.test"])], facts)
+    assert ub.suppressed and ub.email_state == rules.SUPPRESSED
+    assert all("sweethome" not in v for v in ub.unusable_emails)
+
+
+def test_messrs_is_not_a_person():
+    businesses, personal = rules.build([rec(1, "MS Enterprises", phones=[num(70)], category=""),
+                                        rec(2, "M/s Patel Traders", phones=[num(71)], category="")], rules.Facts())
+    assert personal == [] and len(businesses) == 2
+
+
+def test_real_provider_country_domains_are_not_typos():
+    for real in ["hotmail.ca", "outlook.cz", "yahoo.cn", "protonmail.ch", "yahoo.it", "hotmail.fr"]:
+        assert not rules.is_typo_domain(real), real
+    for typo in ["gmail.con", "gmail.co", "gamil.com", "hotmal.com", "yaho.co.in"]:
+        assert rules.is_typo_domain(typo), typo
+
+
+def test_name_city_never_joins_two_different_phones_through_a_third_record():
+    businesses, _ = rules.build([rec(1, "IndianOil Pump", phones=[num(81)], city="Navsari"),
+                                 rec(2, "IndianOil Pump", city="Navsari"),
+                                 rec(3, "IndianOil Pump", phones=[num(82)], city="Navsari")], rules.Facts())
+    assert all(len(b.phones) <= 1 for b in businesses) and len(businesses) == 2
+
+
+def test_toll_free_numbers_are_valid():
+    value = rules.check_phone("1800 123 4567")
+    assert value.problem is None and value.kind == "in_tollfree"

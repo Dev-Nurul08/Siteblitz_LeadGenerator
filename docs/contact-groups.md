@@ -38,8 +38,10 @@ is verified (email engine v2 rules are unchanged).
 | Check | Rule | Result |
 |---|---|---|
 | Empty | no value | `missing` |
+| Digits | Devanagari and Gujarati digits count as digits; spaces, dashes, brackets are ignored; any other character (other scripts' digits) is not guessed at | |
 | India | `+91`, `0091` or a leading `0` is dropped; 10 digits must remain. First digit 6-9 = mobile, 1-5 = landline with its STD code (Surat 261.., Navsari 2637..) | usable, written `+91` + 10 digits |
-| Other countries | only with an explicit `+` / `00`, 8-15 digits (E.164) | usable as written |
+| Toll-free | `1800` / `1860` and 10-11 digits | usable, written as its digits |
+| Other countries | only with an explicit `+` / `00`, 8-15 digits (E.164); a `(0)` trunk digit is dropped (`+44 (0)20 ...`) | usable as `+` and the digits |
 | Format | anything else (too short or long, 0 as the first of the ten digits) | `invalid` (`format`) |
 | Placeholder | one or two distinct digits (`99999 99999`, `98989 89898`) or a straight run (`12345 67890`, `98765 43210`) | `invalid` (`placeholder`) |
 | Set aside: not theirs | the same number listed by 5 or more unique businesses whose names share no first word (a directory, agency or data-entry number) | `invalid` (`shared_unrelated`) |
@@ -54,12 +56,13 @@ unrelated food shops (not theirs).
 | Check | Rule | Result |
 |---|---|---|
 | Empty | no value | `missing` |
+| Wrapping | `mailto:`, `<...>`, quotes, brackets and a trailing `.` `,` `;` are not part of the address | |
 | Format | not `local@domain.tld` | `invalid` (`format`) |
 | Placeholder | local part `test`, `example`, `dummy`, `abc`, `na`, `none`, ... or domain `example.com`, `test.com`, `domain.com` | `invalid` (`placeholder`) |
-| Typo domain | one letter (two for provider names longer than 5 letters) away from a free-mail provider and not a real provider: `gamil.com`, `gmai.com`, `gmail.con`, `yaho.com`. Real providers near them (`mail.com`, `email.com`, `ymail.com`, `outlook.in`) are listed and never typos; short provider names (`aol`, `msn`, `live`) are skipped because one letter from them is often a real company (`aon.com`) | `invalid` (`typo_domain`), never corrected |
+| Typo domain | the name before the first dot is one letter (two for names longer than 5 letters) from a free-mail provider's name (`gamil.com`, `gmai.com`, `yaho.co.in`, `hotmal.com`), or the provider's own name with a slipped ending (`gmail.con`, `gmail.co`). Never a typo: real providers near them (`mail.com`, `email.com`, `ymail.com`, `y7mail.com`, `outlook.in`) and the same provider's other country domains (`hotmail.ca`, `yahoo.it`, `protonmail.ch`); short provider names (`aol`, `msn`, `live`) are skipped because one letter from them is often a real company (`aon.com`) | `invalid` (`typo_domain`), never corrected |
 | System mailbox | `noreply`, `postmaster`, `privacy`, `legal`, ... (the eligibility rules' list) | `invalid` (`system_mailbox`) |
 | Verifier | `email_verifications`: latest answer, Bouncer before syntax/MX. `VALID` = `available`; `INVALID` = `invalid` (`verifier_invalid`); anything else or no answer = `unverified` | |
-| Suppressed | the address or its domain is in `opt_outs`, or its sha256 hash is in `suppression_mirror` / `reply_suppressions` | `suppressed` (that address only; other channels stay) |
+| Suppressed | the address or its domain is in `opt_outs`, or its sha256 hash is in `suppression_mirror` / `reply_suppressions` (checked before every other e-mail check) | `suppressed` (that address only; other channels stay). The address itself is never written out: `unusable_emails` shows `(address hidden) (suppressed)` |
 | Set aside / shared | as for phones (5+ unrelated names = `shared_unrelated`; 2+ = note) | |
 
 ### Links
@@ -71,7 +74,9 @@ unrelated food shops (not theirs).
 | listing | Google short links and Maps pages, `justdial`, `indiamart`, `zomato`, `swiggy`, `practo`, `bit.ly`, `amazon.in`, link-in-bio pages | `other_links` |
 | website | any other host | `other_links`; its host is the business's own domain for duplicate checks |
 
-A business with only links (no usable phone or e-mail) is group 4.
+A business with only links (no usable phone or e-mail) is group 4. A value in a website or social field that is an
+e-mail (`mailto:a@b.in`, `a@b.in`) is treated as an e-mail of the business, never as a link; a link that carries a
+user name (`https://user@host`) is not a public page and is ignored.
 
 ## Duplicates
 
@@ -82,10 +87,12 @@ Records are merged into one unique business when
    `Pvt Ltd` / `Private Limited` / `LLP` / `the` dropped), one name's words all inside the other's
    (`Mr. Bake` / `Mr. Bake - The Live Cake Shop`), or at least 60 % of the words in common; or
 2. their normalised name and city are equal (`A-ONE Hair & Beauty Studio, Adajan ,Surat` = `A-One Hair and Beauty
-   Studio, SURAT`), unless both list phone numbers and share none (two `IndianOil` pumps in Navsari are two dealers);
+   Studio, SURAT`), unless the two groups (after rule 1) both list phone numbers and share none: two `IndianOil`
+   pumps in Navsari are two dealers, also when a third record with the same name has no phone;
 3. or an earlier merge said so (`businesses.merged_into_id`).
 
-A domain held by 3 or more records is a chain or directory host (`stockbroker.angelone.in`, store locators) and
+A value shared by more than 200 records links nothing (a directory's value; it also keeps the pairwise name check
+fast). A domain held by 3 or more records is a chain or directory host (`stockbroker.angelone.in`, store locators) and
 links nothing (eligibility rules, `CHAIN_MIN_BUSINESSES`). A shared value with different names does not merge: the
 records stay separate businesses and the value gets the `shared_with_other_businesses` note.
 
@@ -112,6 +119,8 @@ Each unique business has one state per channel and a list of business states.
 
 A business is `do_not_contact` when any of its phones, e-mails, e-mail domains or website hosts is in
 `%LOCALAPPDATA%\SiteBlitzLeadGen\do-not-contact.txt`, or `contact_logs` has `outcome = do_not_contact` for it.
+As a safety net the raw text of every value, valid or not, is also searched for a listed e-mail, a listed domain (as a
+whole name) and a listed number's digits, so a misspelled or wrapped value cannot slip past the list.
 A DNC business stays in the list (row, id, name, category, city) but is always group 0, every channel state is
 `do_not_contact`, and **no phone, e-mail or link of it is exported or stored** in the derived table.
 
@@ -126,7 +135,8 @@ fresh before any send; this list does not replace it.
   when it is a mobile number or a free-mail address (most small Indian businesses use one). It is used only to talk
   to the business about its business, and do-not-contact / suppression always win.
 - Personal data is data about a private person rather than a business. Rule: a record whose name is a person's
-  honorific and name (`Mr.`, `Mrs.`, `Ms.`, `Miss` + name) **and** that has no business category is set aside as
+  honorific and name (`Mr`, `Mrs`, `Miss`, `Ms.` with its dot, case as written; `MS` / `M/s` mean "Messrs", a firm)
+  **and** that has no business category is set aside as
   `personal_data`: not merged, not grouped, not exported, only counted (`Mr. Bake`, a bakery, is a business; `Dr.`
   names are clinics and stay businesses). Person-level contact tables (`contacts`: named staff, LinkedIn) are not
   read or exported at all.

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 from functools import lru_cache
 from typing import Iterable, Optional
+from urllib.parse import urlparse
 
 from backend.app.engines.discovery.overture import social_platform
 from backend.app.engines.eligibility.rules import CHAIN_MIN_BUSINESSES, FREE_MAIL, SYSTEM_LOCAL_PARTS, bare_host
@@ -68,11 +69,15 @@ NOTE_SHARED = "shared_with_other_businesses"      # a note, not a problem: the v
 # unrelated names (names that look like one group's projects, one clinic's doctors, one franchisee's brands: real shared
 # numbers) and one by 10 unrelated food shops (not theirs).
 SET_ASIDE_MIN_UNRELATED = 5
+# A key shared by more records than this links nothing (pairwise name checks would be quadratic).
+MAX_PAIRWISE = 200
 P_SUPPRESSED = "suppressed"
 P_VERIFIER_INVALID = "verifier_invalid"
 
 # ─── phone numbers ───────────────────────────────────────────────────────────
 
+# Devanagari and Gujarati digits are digits; any other non-ASCII digit is not guessed at (the value stays invalid).
+INDIC_DIGITS = {**{0x0966 + i: str(i) for i in range(10)}, **{0x0AE6 + i: str(i) for i in range(10)}}
 _ASCENDING = "01234567890123456789"
 _DESCENDING = "98765432109876543210"
 
@@ -81,7 +86,7 @@ _DESCENDING = "98765432109876543210"
 class PhoneValue:
     raw: str
     key: Optional[str]           # comparable form: 10 digits for India, the full digits with country code otherwise
-    kind: Optional[str]          # "in_mobile" | "in_landline" | "intl"
+    kind: Optional[str]          # "in_mobile" | "in_landline" | "in_tollfree" | "intl"
     problem: Optional[str]       # None = usable format
 
     @property
@@ -89,6 +94,8 @@ class PhoneValue:
         """E.164 spelling of a usable number (+91 and the ten digits for India)."""
         if not self.key:
             return self.raw.strip()
+        if self.kind == "in_tollfree":
+            return self.key
         return f"+91{self.key}" if self.kind in ("in_mobile", "in_landline") else f"+{self.key}"
 
 
@@ -98,16 +105,19 @@ def check_phone(raw: Optional[str]) -> Optional[PhoneValue]:
 
     India: +91 / 0091 / 0 prefixes are dropped; 10 digits remain. 6-9 first = mobile; 1-5 first = landline with its STD
     code (Surat 261..., Navsari 2637...). 0 first, or any other length, is a format problem.
-    Other countries: only with an explicit + or 00 and 8-15 digits (E.164); the number is kept as written.
+    Toll-free: 1800 / 1860 and 10-11 digits.
+    Other countries: only with an explicit + or 00 and 8-15 digits (E.164); a "(0)" trunk digit is dropped.
     Placeholder: one or two distinct digits (99999 99999, 98989 89898) or a straight run (12345 67890, 98765 43210).
     """
     if raw is None or not str(raw).strip():
         return None
     text = str(raw).strip()
-    digits = re.sub(r"\D", "", text)
+    digits = re.sub(r"[^0-9]", "", text.translate(INDIC_DIGITS).replace("(0)", ""))
     explicit_intl = text.startswith("+") or digits.startswith("00")
     if digits.startswith("00"):
         digits = digits[2:]
+    if not explicit_intl and digits.startswith(("1800", "1860")) and len(digits) in (10, 11):
+        return PhoneValue(text, digits, "in_tollfree", None)
     national = None
     if len(digits) == 12 and digits.startswith("91"):
         national = digits[2:]
@@ -158,18 +168,29 @@ def _distance(a: str, b: str) -> int:
     return rows[len(a)][len(b)]
 
 
+# Endings that are a slip of the finger after a provider's own name (gmail.con, gmail.co), never a real country domain
+# of that provider (hotmail.ca, yahoo.it, protonmail.ch are real).
+TYPO_ENDINGS = {"con", "cm", "om", "co", "comm", "coom", "cpm", "vom", "xom", "cmo", "com.com", "co.com"}
+
+
 @lru_cache(maxsize=None)
 def is_typo_domain(domain: str) -> bool:
-    """gamil.com, gmai.com, gmail.con, yaho.com, hotmal.com: one letter (two for names longer than 5 letters) from a
-    free-mail provider, and not a real provider. Short provider names (aol, msn, live) are skipped: one letter from
-    them is often a real company domain (aon.com)."""
+    """gamil.com, gmai.com, yaho.co.in, hotmal.com: the name before the first dot is one letter (two for names longer
+    than 5 letters) from a free-mail provider's name; or the provider's own name with a slipped ending (gmail.con).
+    Real providers are never typos (REAL_MAIL_DOMAINS, other country domains of the same provider). Short provider
+    names (aol, msn, live) are skipped: one letter from them is often a real company (aon.com)."""
     if domain in FREE_MAIL or domain in REAL_MAIL_DOMAINS:
         return False
+    label, _, ending = domain.partition(".")
     for known in FREE_MAIL:
-        label = known.split(".", 1)[0]
-        if len(label) < 5:
+        known_label = known.split(".", 1)[0]
+        if len(known_label) < 5:
             continue
-        if _distance(domain, known) <= (1 if len(label) <= 5 else 2):
+        if label == known_label:
+            if ending in TYPO_ENDINGS:
+                return True
+            continue
+        if _distance(label, known_label) <= (1 if len(known_label) <= 5 else 2):
             return True
     return False
 
@@ -188,7 +209,8 @@ def check_email(raw: Optional[str]) -> Optional[EmailValue]:
     if raw is None or not str(raw).strip():
         return None
     text = str(raw).strip()
-    address = text.lower().removeprefix("mailto:")
+    # Wrapping characters are not part of the address: '<a@b.in>', 'a@b.in.' and 'mailto:a@b.in' are a@b.in.
+    address = text.lower().removeprefix("mailto:").strip(" <>\"'()[]").rstrip(".,;:")
     if not _EMAIL.match(address) or ".." in address or address.startswith("."):
         return EmailValue(text, None, None, P_FORMAT)
     local, domain = address.rsplit("@", 1)
@@ -209,6 +231,12 @@ EXTRA_LISTING_HOSTS = ("g.page", "share.google", "bit.ly", "tinyurl.com", "amazo
                        "maps.app.goo.gl", "linktr.ee", "bio.link", "beacons.ai")
 
 
+def looks_like_email(value: str) -> bool:
+    """'mailto:a@b.in' or 'a@b.in' (no scheme, '@' before any '/'): an e-mail written in a link field."""
+    text = value.strip().lower()
+    return text.startswith("mailto:") or ("://" not in text and "@" in text.split("/", 1)[0])
+
+
 def _host_in(host: str, hosts: Iterable[str]) -> bool:
     return any(host == h or host.endswith("." + h) for h in hosts)
 
@@ -226,11 +254,13 @@ def check_link(raw: Optional[str]) -> Optional[LinkValue]:
     if raw is None or not str(raw).strip():
         return None
     url = str(raw).strip()
-    host = bare_host(url)
+    if looks_like_email(url) or "@" in urlparse(url if "://" in url else f"https://{url}").netloc:
+        return None              # an address or a link carrying a user name is no public page
+    host = bare_host(url).rstrip(".")
     if not host or "." not in host:
         return None
     if _host_in(host, MESSAGING_HOSTS):
-        return LinkValue(url, "messaging", "whatsapp" if "wa" in host or "whatsapp" in host else "telegram", host)
+        return LinkValue(url, "messaging", "telegram" if _host_in(host, ("t.me",)) else "whatsapp", host)
     platform = social_platform(url)
     if platform:
         return LinkValue(url, "social", platform, host)
@@ -261,7 +291,9 @@ def social_links(value) -> list[str]:
 # ─── names and cities ────────────────────────────────────────────────────────
 
 LEGAL_WORDS = {"pvt", "private", "ltd", "limited", "llp", "inc", "co", "company", "the", "and", "m/s", "ms"}
-_HONORIFIC_PERSON = re.compile(r"^(mr|mrs|ms|miss)\.?\s+[a-z]", re.IGNORECASE)
+# Case-sensitive: 'Mr', 'Mrs', 'Miss', and 'Ms.' only with its dot. 'MS', 'M/s' and 'Ms ' are 'Messrs', the usual
+# Indian prefix of a firm's name ('MS Enterprises', 'M/s Patel Traders').
+_HONORIFIC_PERSON = re.compile(r"^(?:Mr\.?|Mrs\.?|Miss|Ms\.)\s+[A-Za-z]")
 
 
 def name_tokens(name: Optional[str]) -> tuple[str, ...]:
@@ -302,7 +334,6 @@ def looks_personal(name: Optional[str], category: Optional[str]) -> bool:
 
 # ─── do-not-contact file (strict) ────────────────────────────────────────────
 
-_DNC_DIGITS = {**{0x0966 + i: str(i) for i in range(10)}, **{0x0AE6 + i: str(i) for i in range(10)}}
 _DNC_PHONE_CHARS = re.compile(r"^[0-9+\-() ]+$")
 _DNC_DOMAIN = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$")
 
@@ -321,7 +352,7 @@ class DoNotContact:
     def parse(cls, text: str) -> "DoNotContact":
         d = cls()
         for number, line in enumerate(text.splitlines(), start=1):
-            entry = line.split("#", 1)[0].strip().translate(_DNC_DIGITS)
+            entry = line.split("#", 1)[0].strip().translate(INDIC_DIGITS)
             if not entry:
                 continue
             if _DNC_PHONE_CHARS.match(entry):
@@ -345,7 +376,22 @@ class DoNotContact:
         return d
 
     def blocks_domain(self, host: Optional[str]) -> bool:
+        host = (host or "").rstrip(".")
         return bool(host) and any(host == d or host.endswith("." + d) for d in self.domains)
+
+    def mentions(self, raw: Optional[str]) -> bool:
+        """Safety net on the raw text of any value, valid or not: it contains a listed e-mail, a listed domain (as a
+        whole name, subdomains included) or a listed number's digits. Misspelled or wrapped values ('<a@b.in>',
+        'a@b.in.', 'https://b.in./x') must not slip past do-not-contact; matching too much only keeps a row quiet."""
+        if not raw:
+            return False
+        low = str(raw).lower()
+        if any(e in low for e in self.emails):
+            return True
+        if any(re.search(rf"(?:^|[^a-z0-9-]){re.escape(d)}(?:$|[^a-z0-9-])", low) for d in self.domains):
+            return True
+        digits = re.sub(r"[^0-9]", "", low.translate(INDIC_DIGITS))
+        return any(len(k) >= 8 and k in digits for k in self.phones)
 
     def size(self) -> int:
         return len(self.phones) + len(self.emails) + len(self.domains)
@@ -409,8 +455,9 @@ class UniqueBusiness:
 
 
 class _Union:
-    def __init__(self, ids: Iterable[int]):
+    def __init__(self, ids: Iterable[int], phones: dict):
         self.parent = {i: i for i in ids}
+        self.phones = {i: set(phones.get(i, ())) for i in self.parent}     # usable phone keys per cluster root
 
     def find(self, i: int) -> int:
         while self.parent[i] != i:
@@ -421,7 +468,9 @@ class _Union:
     def union(self, a: int, b: int) -> None:
         ra, rb = self.find(a), self.find(b)
         if ra != rb:
-            self.parent[max(ra, rb)] = min(ra, rb)   # the lowest id stays the root (stable primary)
+            root, child = min(ra, rb), max(ra, rb)   # the lowest id stays the root (stable primary)
+            self.parent[child] = root
+            self.phones[root] |= self.phones.pop(child)
 
 
 def _record_keys(rec: Record) -> dict[str, set[str]]:
@@ -450,7 +499,7 @@ def merge(records: list[Record]) -> list[tuple[list[Record], list[str]]]:
     A domain held by 3+ records is a chain / directory host (eligibility rules, CHAIN_MIN_BUSINESSES) and links nothing.
     Returns (members, reasons) per unique business, primary (lowest business id) first."""
     by_id = {r.business_id: r for r in records}
-    union = _Union(by_id)
+    union = _Union(by_id, {r.business_id: _record_keys(r)["phone"] for r in records})
     reasons: dict[int, set[str]] = defaultdict(set)
     index: dict[tuple[str, str], list[int]] = defaultdict(list)
     for rec in records:
@@ -465,19 +514,22 @@ def merge(records: list[Record]) -> list[tuple[list[Record], list[str]]]:
             union.union(rec.business_id, rec.merged_into)
             reasons[rec.business_id].add("merged_before")
             reasons[rec.merged_into].add("merged_before")
-    phone_keys = {r.business_id: _record_keys(r)["phone"] for r in records}
-
     def same_business(kind: str, a: int, b: int) -> bool:
         if kind != "name_city":
             return names_match(by_id[a].name, by_id[b].name)
-        # Same name in the same city, unless both list phone numbers and share none: two 'IndianOil' pumps in
-        # Navsari are two dealers. Keeping two records apart is the safer mistake (one extra call, nothing lost).
-        return not (phone_keys[a] and phone_keys[b] and not phone_keys[a] & phone_keys[b])
+        # Same name in the same city, unless the two (already merged) groups both list phone numbers and share none:
+        # two 'IndianOil' pumps in Navsari are two dealers, also when a third record without a phone has the same
+        # name. Keeping records apart is the safer mistake (one extra call, nothing lost).
+        pa, pb = union.phones[union.find(a)], union.phones[union.find(b)]
+        return not (pa and pb and not pa & pb)
 
-    for (kind, _value), ids in index.items():
+    # Contact keys first, name + city last (its phone check needs the groups the keys built).
+    for (kind, _value), ids in sorted(index.items(), key=lambda item: item[0][0] == "name_city"):
         ids = sorted(set(ids))
         if len(ids) < 2 or (kind == "domain" and len(ids) >= CHAIN_MIN_BUSINESSES):
             continue
+        if len(ids) > MAX_PAIRWISE:
+            continue             # a value on this many records is a directory's, never one business (and n^2 slow)
         for i, a in enumerate(ids):
             for b in ids[i + 1:]:
                 if same_business(kind, a, b):
@@ -513,7 +565,8 @@ def classify(members: list[Record], merge_reasons: list[str], facts: Facts,
              shared: Shared = Shared()) -> UniqueBusiness:
     """One unique business -> its channel states and its contact group (docs/contact-groups.md)."""
     primary = members[0]
-    dnc = any(m.dnc_logged for m in members)
+    dnc = any(m.dnc_logged for m in members) or any(
+        facts.dnc.mentions(v) for m in members for v in (*m.phones, *m.emails, *m.links))
     contacted = any(m.contacted for m in members)
     problems: list[str] = []
 
@@ -545,16 +598,16 @@ def classify(members: list[Record], merge_reasons: list[str], facts: Facts,
             continue
         if value.address and (value.address in facts.dnc.emails or facts.dnc.blocks_domain(value.domain)):
             dnc = True
+        address = value.address
+        if address and (address in facts.suppressed_emails or value.domain in facts.suppressed_domains
+                        or email_hash(address) in facts.suppressed_hashes):
+            suppressed = True
+            bad_emails.append(f"(address hidden) ({P_SUPPRESSED})")      # they asked to stop: never written out
+            problems.append(f"email {P_SUPPRESSED}")
+            continue
         if value.problem:
             bad_emails.append(f"{value.raw} ({value.problem})")
             problems.append(f"email {value.problem}")
-            continue
-        address = value.address
-        if (address in facts.suppressed_emails or value.domain in facts.suppressed_domains
-                or email_hash(address) in facts.suppressed_hashes):
-            suppressed = True
-            bad_emails.append(f"{address} ({P_SUPPRESSED})")
-            problems.append(f"email {P_SUPPRESSED}")
             continue
         verdict = facts.verification.get(address)
         if verdict == "invalid":
