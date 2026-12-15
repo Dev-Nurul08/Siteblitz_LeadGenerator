@@ -31,7 +31,7 @@ async def _seed(url: str) -> dict:
         abroad = await add_business(db, name="Austin Salon", website=None, country="US",
                                     social_urls={"instagram": "https://instagram.com/austinsalon"})
         site = await no_viewport_lead(db, name="Tutor Point", website="https://tutorpoint.in",
-                                      email="info@tutorpoint.in")
+                                      email="info@tutorpoint.in", now=datetime.now(timezone.utc))   # the API reads the real clock
         ids = {"social": social.id, "abroad": abroad.id, "site": site.id}
         await db.commit()
     await engine.dispose()

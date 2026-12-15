@@ -449,10 +449,39 @@ SCHEMA = {
 }
 
 
+def model_image(path: Path) -> bytes:
+    """The bytes of a stored photo as the model server can read them. The server's image decoder refuses progressive JPEGs
+    ("Failed to load image or audio file", HTTP 400: leads 067f2f09 and f316b99e, 15 Dec 2026, while PIL opens them fine),
+    so those are re-encoded in memory as plain baseline JPEG (quality 95). Same picture, nothing added; the stored file is
+    never changed. Any other file, or one PIL cannot read, goes as it is."""
+    raw = path.read_bytes()
+    try:
+        from PIL import Image  # optional dependency
+        with Image.open(io.BytesIO(raw)) as im:
+            if im.format != "JPEG" or not im.info.get("progressive"):
+                return raw
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, "JPEG", quality=95, progressive=False)
+            return buf.getvalue()
+    except (ImportError, OSError, ValueError):
+        return raw
+
+
 def scan(client: httpx.Client, url: str, key: str, folder: Path, lead: dict, evidence: str, model: str = MODEL) -> dict:
     """One Qwen request over the masked evidence and up to four stored photos. Returns the record the website checks.
-    Raises httpx errors / ValueError on a failed request or an answer that is not JSON."""
+    Raises httpx errors / ValueError on a failed request or an answer that is not JSON.
+    A photo the server still cannot load (HTTP 400 naming an image) costs the photos, not the lead: one more request
+    without them, and the record's photos_sent then says so (the profile is built from the text evidence only)."""
     photos = [p for p in (lead.get("photos") or []) if p.get("file") and (folder / p["file"]).is_file()][:MAX_PHOTOS]
+    try:
+        return _scan_request(client, url, key, folder, evidence, model, photos)
+    except ModelRefused as exc:
+        if exc.status == 400 and photos and "image" in (exc.body or "").lower():
+            return _scan_request(client, url, key, folder, evidence, model, [])
+        raise
+
+
+def _scan_request(client: httpx.Client, url: str, key: str, folder: Path, evidence: str, model: str, photos: list) -> dict:
     listing = ", ".join(f"{p['file']} ({p.get('kind', '')})" for p in photos) or "none"
     body = {
         "model": model, "stream": False, "think": False, "format": SCHEMA,
@@ -460,7 +489,7 @@ def scan(client: httpx.Client, url: str, key: str, folder: Path, lead: dict, evi
         "messages": [
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": f"Photos attached in this order: {listing}.\n\n{evidence}\n\n{ASK}",
-             "images": [base64.b64encode((folder / p["file"]).read_bytes()).decode("ascii") for p in photos]},
+             "images": [base64.b64encode(model_image(folder / p["file"])).decode("ascii") for p in photos]},
         ],
     }
     requested = datetime.now(timezone.utc)

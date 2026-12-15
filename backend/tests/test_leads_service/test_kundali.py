@@ -604,3 +604,68 @@ def test_r3_a_refused_request_logs_the_servers_answer_masked_without_the_key_and
     assert key not in line and "90000" not in line and "@" not in line and len(body) == 300
     assert not (root / "lead-400" / kundali.INPUTS_FILE).exists()            # one failure: nothing written yet
     assert kundali.answer_for_log("", "k" * 30) == "" and kundali.answer_for_log(None, "") == ""
+
+
+# ---- leads 067f2f09 and f316b99e (15 Dec 2026): the model server's decoder refuses progressive JPEGs
+
+def photo_lead(root: Path, oid: str, progressive: bool) -> Path:
+    """A lead whose only photo is a JPEG (progressive or not) instead of make_lead's PNG."""
+    from PIL import Image
+    folder = make_lead(root, oid, old_site=False, photo=False)
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (30, 120, 200)).save(buf, "JPEG", progressive=progressive)
+    (folder / "01_facebook_profile.jpg").write_bytes(buf.getvalue())
+    lead = json.loads((folder / "lead.json").read_text(encoding="utf-8"))
+    lead["photos"][0]["file"] = lead["logo"] = "01_facebook_profile.jpg"
+    (folder / "lead.json").write_text(json.dumps(lead), encoding="utf-8")
+    return folder
+
+
+def test_k1_a_progressive_jpeg_is_sent_as_a_baseline_jpeg_and_the_stored_file_is_untouched(tmp_path):
+    from PIL import Image
+    root = tmp_path / "hot"
+    folder = photo_lead(root, "lead-prog", progressive=True)
+    stored = (folder / "01_facebook_profile.jpg").read_bytes()
+    server = ModelServer()
+    res, _ = job(root, server, tmp_path)
+    assert res.scanned == 1 and res.failed == 0 and len(server.chats) == 1
+    sent = base64.b64decode(server.chats[0]["messages"][1]["images"][0])
+    with Image.open(io.BytesIO(sent)) as im:
+        assert im.format == "JPEG" and not im.info.get("progressive") and im.size == (64, 64)
+    assert (folder / "01_facebook_profile.jpg").read_bytes() == stored        # the stored photo is never rewritten
+    # a baseline JPEG and a PNG go out byte for byte
+    base = photo_lead(tmp_path / "hot2", "lead-base", progressive=False)
+    assert kundali.model_image(base / "01_facebook_profile.jpg") == (base / "01_facebook_profile.jpg").read_bytes()
+    png = make_lead(tmp_path / "hot3", "lead-png")
+    assert kundali.model_image(png / "01_facebook_profile.png") == (png / "01_facebook_profile.png").read_bytes()
+
+
+class ImageRefusingServer(ModelServer):
+    """The real server's answer for a picture it cannot decode: HTTP 400 {"error": "Failed to load image ..."}."""
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/chat":
+            body = json.loads(request.content)
+            if any(m.get("images") for m in body["messages"]):
+                self.chats.append(body)
+                return httpx.Response(400, json={"error": "Failed to load image or audio file"})
+        return super().handler(request)
+
+
+def test_k2_a_photo_the_server_cannot_load_costs_the_photos_once_not_the_lead(tmp_path):
+    root = tmp_path / "hot"
+    make_lead(root, "lead-img")
+    server = ImageRefusingServer()
+    res, logs = job(root, server, tmp_path)
+    assert res.scanned == 1 and res.failed == 0
+    assert len(server.chats) == 2                                              # the refused one, then one without photos
+    assert not any(m.get("images") for m in server.chats[1]["messages"]) and "Photos attached in this order: none." in \
+        server.chats[1]["messages"][1]["content"]
+    data = json.loads((root / "lead-img" / kundali.INPUTS_FILE).read_text(encoding="utf-8"))
+    assert data["scan"]["photos_sent"] == []                                   # the record says no photo was seen
+    # any other 400 (no image in the answer) is still a failed lead, with no second request
+    other = RefusingServer('{"error": "context too long"}')
+    make_lead(tmp_path / "hot2", "lead-x")
+    (tmp_path / "second").mkdir()                                              # its own state and lock files
+    res2, _ = job(tmp_path / "hot2", other, tmp_path / "second")
+    assert res2.failed == 1 and len(other.chats) == 1

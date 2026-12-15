@@ -72,14 +72,16 @@ async def add_check(db, business, outcome, when, check_type=CheckType.SITE_FETCH
     await db.flush()
 
 
-async def no_viewport_lead(db, email="info@glowhair.in", render="zoomed_out", **business_kwargs):
-    """A business whose homepage has no viewport tag and opened zoomed-out in the phone check."""
+async def no_viewport_lead(db, email="info@glowhair.in", render="zoomed_out", now=NOW, **business_kwargs):
+    """A business whose homepage has no viewport tag and opened zoomed-out in the phone check. `now` is the clock the
+    caller evaluates at: the default is the fixed NOW; a test that goes through the API (which reads the real clock)
+    passes the real time, or the checks would age past the 30-day freshness window and the lead would hold as stale."""
     business = await add_business(db, **business_kwargs)
-    await add_capture(db, business, email, source_url=f"{business.website_url}/contact")
-    await add_check(db, business, "ok", NOW - timedelta(days=1), has_viewport=False,
+    await add_capture(db, business, email, source_url=f"{business.website_url}/contact", captured_at=now - timedelta(days=1))
+    await add_check(db, business, "ok", now - timedelta(days=1), has_viewport=False,
                     final_url=business.website_url + "/")
     if render:
-        await add_check(db, business, render, NOW - timedelta(hours=20), CheckType.PHONE_RENDER,
+        await add_check(db, business, render, now - timedelta(hours=20), CheckType.PHONE_RENDER,
                         inner_width=980 if render == "zoomed_out" else 390,
                         final_url=business.website_url + "/", screenshot="E:/evidence/x.png")
     return business
